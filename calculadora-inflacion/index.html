@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Calculadora de inflación IPC</title>
+<meta name="claude:search" content="Calculadora de inflación de Argentina con el IPC del INDEC: actualiza un monto entre dos meses. Si el índice de algún mes todavía no está publicado, lo estima con la mediana del REM del BCRA y lo marca como estimado. Muestra el monto ajustado grande, la variación, una curva del recorrido y el detalle de cada mes. Parecido a un actualizador de montos por IPC o una calculadora de inflación acumulada.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a money tool, exact and calm
+   IDEA a surveyor's map sheet: published ground is solid land, the estimated stretch is a dashed route
+   PICTURE the amount's path month by month, solid where INDEC published, dashed magenta where REM estimates
+   COLOUR land #fbfbf2 ground, ink #13242e, sea #bfe3ee panel, contour brown for published, magenta for estimated
+   TYPE Overpass 800 for figures, Overpass for text
+   LAYOUT laptop: inputs left, result + chart right; phone: title, result, chart, inputs */
+:root{color-scheme:light dark;--bg:light-dark(#fbfbf2,#0d1c24);--ink:light-dark(#13242e,#e6eef0);--mut:light-dark(#4d5f68,#9db0b8);--sea:light-dark(#bfe3ee,#123341);--line:light-dark(#d9dccb,#24404c);--pub:light-dark(#a8551b,#e09a5f);--est:light-dark(#d6127e,#ff5fae);--card:light-dark(#ffffff,#10252f)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Overpass,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,4vw,56px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-weight:800;font-size:clamp(30px,4.4vw,46px);line-height:1.05;letter-spacing:-.02em;margin:0 0 6px;text-wrap:balance}
+.sub{color:var(--mut);margin:0 0 24px;max-width:68ch}
+.grid{display:grid;grid-template-columns:minmax(0,320px) minmax(0,1fr);gap:20px;align-items:stretch}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:20px}
+.inputs{background:var(--sea);border-color:transparent;display:flex;flex-direction:column;gap:16px}
+label{display:block;font-weight:600;font-size:14px;margin-bottom:6px}
+input,select{font:inherit;font-size:16px;width:100%;min-height:44px;padding:8px 12px;border:1px solid color-mix(in srgb,var(--ink) 30%,transparent);border-radius:8px;background:var(--card);color:var(--ink)}
+input:focus-visible,select:focus-visible,button:focus-visible,textarea:focus-visible{outline:3px solid var(--est);outline-offset:2px}
+.row2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.pre{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;font-size:14px;font-weight:600;min-height:44px;padding:8px 14px;border-radius:8px;border:1px solid color-mix(in srgb,var(--ink) 30%,transparent);background:var(--card);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--ink)}
+button.pri{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.res{display:flex;flex-direction:column;gap:14px}
+.big{font-weight:800;font-size:clamp(36px,6.2vw,68px);line-height:1;letter-spacing:-.02em;white-space:nowrap;overflow-wrap:normal}
+.big small{font-size:.4em;font-weight:600;color:var(--mut)}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(9em,1fr));gap:10px 20px;border-top:1px solid var(--line);padding-top:12px}
+.facts b{display:block;font-weight:800;font-size:22px;white-space:nowrap}
+.facts span{color:var(--mut);font-size:14px}
+.tag{display:inline-block;font-size:13px;font-weight:600;padding:3px 10px;border-radius:99px;background:color-mix(in srgb,var(--est) 14%,transparent);color:var(--est)}
+.tag.ok{background:color-mix(in srgb,var(--pub) 14%,transparent);color:var(--pub)}
+.fig{position:relative;min-height:260px;flex:1}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+svg text{font:13px Overpass,sans-serif;fill:var(--mut);paint-order:stroke;stroke:var(--card);stroke-width:4px}
+.leg{display:flex;flex-wrap:wrap;gap:16px;font-size:13px;color:var(--mut)}
+.leg i{display:inline-block;width:22px;height:0;border-top:3px solid var(--pub);vertical-align:middle;margin-right:6px}
+.leg i.e{border-top:3px dashed var(--est)}
+.copy{align-self:flex-start}
+h2{font-weight:800;font-size:24px;line-height:1.1;margin:0 0 12px}
+.two{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:20px}
+.scroll{overflow-x:auto;max-height:560px;overflow-y:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{padding:7px 10px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+th{font-weight:600;color:var(--mut);position:sticky;top:0;background:var(--card)}
+tr.e td{color:var(--est)}
+tr.e td:first-child::after{content:" est.";font-size:12px}
+p.note{font-size:14px;color:var(--mut);margin:8px 0 0}
+textarea{font:13px/1.5 ui-monospace,Menlo,monospace;width:100%;min-height:160px;padding:10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+details summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
+a{color:inherit}
+@media(max-width:820px){.grid,.two{grid-template-columns:minmax(0,1fr)}.inputs{order:2}}
+@media(max-width:600px){table{font-size:13px}th,td{padding:6px 4px}}
+</style>
+</head>
+<body>
+<section class="band"><div class="wrap">
+  <h1>Calculadora de inflación IPC</h1>
+  <p class="sub">Actualiza un monto entre dos meses con el IPC nacional del INDEC. Los meses sin índice publicado se estiman con la mediana del REM del BCRA y quedan marcados en magenta.</p>
+  <div class="grid">
+    <form class="panel inputs" id="f">
+      <div><label for="amt">Monto ($)</label><input id="amt" inputmode="decimal" value="100.000"></div>
+      <div class="row2">
+        <div><label for="fm">Desde</label><select id="fm"></select></div>
+        <div><label for="fy">Año</label><select id="fy"></select></div>
+      </div>
+      <div class="row2">
+        <div><label for="tm">Hasta</label><select id="tm"></select></div>
+        <div><label for="ty">Año</label><select id="ty"></select></div>
+      </div>
+      <div><label>Atajos</label><div class="pre" id="pre"></div></div>
+      <p class="note" id="last"></p>
+    </form>
+    <div class="panel res">
+      <div><span class="tag" id="st"></span></div>
+      <div class="big" id="out"></div>
+      <div id="line" class="sub" style="margin:0"></div>
+      <div class="facts" id="facts"></div>
+      <div class="fig"><svg id="ch" role="img" aria-label="Recorrido del monto mes a mes"></svg></div>
+      <div class="leg"><span><i></i>IPC publicado (INDEC)</span><span><i class="e"></i>Estimado (REM BCRA)</span></div>
+      <button class="copy" id="cp" type="button">Copiar resultado</button>
+    </div>
+  </div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap two">
+  <div class="panel">
+    <h2>Mes a mes en el período</h2>
+    <div class="scroll"><table><thead><tr><th>Mes</th><th>Var. mensual</th><th>Índice</th><th>Monto</th></tr></thead><tbody id="tb"></tbody></table></div>
+  </div>
+  <div class="panel">
+    <h2>Cómo se estima lo que falta</h2>
+    <p style="margin-top:0">El índice se encadena: monto × índice final ÷ índice inicial. Para cada mes sin dato del INDEC se aplica la variación mensual esperada del <a href="https://www.bcra.gob.ar/PublicacionesEstadisticas/Relevamiento_Expectativas_de_Mercado.asp">REM del BCRA</a> (mediana de consultoras). Más allá del horizonte del REM se usa un supuesto plano, también editable.</p>
+    <div class="scroll" style="max-height:none"><table><thead><tr><th>Mes</th><th>Var. usada</th><th>Fuente</th></tr></thead><tbody id="pj"></tbody></table></div>
+    <p class="note">Datos cargados al 10/12/2026. El IPC de noviembre 2026 lo publica el INDEC a mediados de diciembre: cuando salga, cargalo abajo y el mes deja de ser estimado.</p>
+    <details style="margin-top:8px">
+      <summary>Actualizar datos</summary>
+      <p class="note">Una línea por mes: <code>AAAA-MM,variación%</code>. Lo que cargues en "Publicados" reemplaza la proyección; en "Proyección" cambia la estimación. Se guarda en este navegador.</p>
+      <label for="ta1" style="margin-top:10px">Publicados nuevos (INDEC)</label>
+      <textarea id="ta1" placeholder="2026-11,1.9"></textarea>
+      <label for="ta2" style="margin-top:10px">Proyección mensual (REM)</label>
+      <textarea id="ta2"></textarea>
+      <label for="flat" style="margin-top:10px">Supuesto después del REM (% mensual)</label>
+      <input id="flat" inputmode="decimal" value="1.5" style="max-width:140px">
+      <div class="pre" style="margin-top:12px"><button class="pri" type="button" id="ap">Aplicar</button><button type="button" id="rs">Volver a los datos originales</button></div>
+      <p class="note" id="msg"></p>
+    </details>
+  </div>
+</div></section>
+
+<script>
+{
+const MES=['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
+const MESL=['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
+// IPC nacional INDEC, base dic-2016=100. Índices dic-2016 a dic-2024.
+const IDX0=[100,
+101.5859,103.6859,106.1476,108.9667,110.5301,111.8477,113.7852,115.3819,117.5719,119.3528,120.994,124.7956,
+127.0151,130.0606,133.1054,136.7512,139.5893,144.8053,149.2966,155.1034,165.2383,174.1473,179.6388,184.2552,
+189.6101,196.7501,205.9571,213.0517,219.5691,225.537,230.494,239.6077,253.7102,262.0661,273.2158,283.4442,
+289.8299,295.666,305.5515,310.1243,314.9087,321.9738,328.2014,337.0632,346.6207,359.657,371.0211,385.8826,
+401.5071,415.86,435.8668,453.6503,468.725,483.6049,498.0987,510.3942,528.4968,546.1983,560.9178,582.4575,
+605.0317,633.4341,676.0566,716.9442,753.1488,793.0278,851.761,911.1316,967.3076,1028.706,1079.2787,1134.5875,
+1202.979,1282.7091,1381.1601,1497.2147,1613.5895,1709.6115,1818.0838,2044.2832,2304.9242,2496.273,2816.0628,3533.1922,
+4261.5324,4825.7881,5357.0929,5830.2271,6073.7165,6351.7145,6607.7479,6883.4412,7122.2421,7313.9542,7491.4314,7694.0075];
+// Variaciones publicadas ene-2025 a oct-2026, encadenadas y ajustadas a los anclas oficiales nov-2025 = 9841,36 y oct-2026 = 12785,9.
+const V25=[2.2,2.4,3.7,2.8,1.5,1.6,1.9,1.9,2.1,2.3,2.5];
+const V26=[2.8,2.9,2.9,3.4,2.6,2.1,1.9,2.1,1.7,1.93,2.17];
+const ANC=[9841.36,12785.9];
+const REM0=[['2026-11',1.8],['2026-12',1.8],['2027-01',1.8],['2027-02',1.7],['2027-03',1.7],['2027-04',1.6],['2027-05',1.6]];
+const START=2016*12+11, END=2027*12+11;
+const key=k=>`${Math.floor(k/12)}-${String(k%12+1).padStart(2,'0')}`;
+const kOf=s=>{const [y,m]=s.split('-').map(Number);return y*12+m-1};
+const lab=k=>`${MES[k%12]} ${Math.floor(k/12)}`;
+const nf=(x,d=0)=>x.toLocaleString('es-AR',{minimumFractionDigits:d,maximumFractionDigits:d});
+const store={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
+const parse=t=>t.split(/\n/).map(l=>l.trim()).filter(Boolean).map(l=>{const m=l.match(/^(\d{4})-(\d{1,2})\s*[,;\t ]\s*(-?[\d.,]+)/);if(!m)return null;return [kOf(`${m[1]}-${m[2]}`),parseFloat(m[3].replace(',','.'))]}).filter(x=>x&&isFinite(x[1]));
+let D; // {k:{i,v,e,src}}
+let LASTPUB;
+function build(extra,rem,flat){
+  D={};let k=START;IDX0.forEach(v=>{D[k]={i:v,e:false,src:'INDEC'};k++});
+  const seg=(vars,from,anchor)=>{let c=D[from].i;const raw=vars.map(v=>c*=1+v/100);const f=(anchor/raw[raw.length-1])**(1/vars.length);let x=D[from].i;vars.forEach((v,j)=>{x=x*(1+v/100)*f;D[from+1+j]={i:x,e:false,src:'INDEC'}})};
+  seg(V25,2024*12+11,ANC[0]);seg(V26,2025*12+10,ANC[1]);
+  k=2026*12+9;
+  const ex=new Map(extra),rm=new Map(rem);
+  while(ex.has(k+1)){D[k+1]={i:D[k].i*(1+ex.get(k+1)/100),e:false,src:'INDEC (cargado)'};k++}
+  LASTPUB=k;
+  for(k=k+1;k<=END;k++){const r=rm.has(k);const v=r?rm.get(k):flat;D[k]={i:D[k-1].i*(1+v/100),e:true,src:r?'REM BCRA':'Supuesto plano'}}
+  for(k=START+1;k<=END;k++)D[k].v=(D[k].i/D[k-1].i-1)*100;
+}
+const $=id=>document.getElementById(id);
+const ta1=$('ta1'),ta2=$('ta2'),flatI=$('flat');
+function load(){
+  ta1.value=store.get('ipc.pub')??'';
+  ta2.value=store.get('ipc.rem')??REM0.map(r=>r.join(',')).join('\n');
+  flatI.value=store.get('ipc.flat')??'1.5';
+  build(parse(ta1.value),parse(ta2.value),parseFloat(flatI.value.replace(',','.'))||1.5);
+}
+load();
+// selects
+const years=[];for(let y=2016;y<=2027;y++)years.push(y);
+[$('fm'),$('tm')].forEach(s=>s.innerHTML=MESL.map((m,i)=>`<option value="${i}">${m}</option>`).join(''));
+[$('fy'),$('ty')].forEach(s=>s.innerHTML=years.map(y=>`<option>${y}</option>`).join(''));
+const setK=(p,k)=>{$(p+'m').value=k%12;$(p+'y').value=Math.floor(k/12)};
+const getK=p=>{let k=+$(p+'y').value*12+ +$(p+'m').value;return Math.min(END,Math.max(START,k))};
+let saved=null;try{saved=JSON.parse(store.get('ipc.form')||'null')}catch(e){}
+$('amt').value=saved?.a??'100.000';
+setK('f',saved?.f??2025*12+11);setK('t',saved?.t??2026*12+11);
+const today=new Date(),kNow=today.getFullYear()*12+today.getMonth();
+const PRE=[['Último año',()=>[kNow-12,kNow]],['Desde dic. anterior',()=>[(today.getFullYear()-1)*12+11,kNow]],['Últimos 6 meses',()=>[kNow-6,kNow]],['Hasta hoy',()=>[getK('f'),kNow]]];
+$('pre').innerHTML=PRE.map((p,i)=>`<button type="button" data-p="${i}">${p[0]}</button>`).join('');
+$('pre').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const [a,c]=PRE[b.dataset.p][1]();setK('f',a);setK('t',c);calc()});
+const amt=()=>{const t=$('amt').value.replace(/\./g,'').replace(',','.').replace(/[^\d.-]/g,'');const n=parseFloat(t);return isFinite(n)?n:0};
+let last={};
+function calc(){
+  const a=amt(),f=getK('f'),t=getK('t');
+  const r=D[t].i/D[f].i,res=a*r,lo=Math.min(f,t),hi=Math.max(f,t);
+  const est=[];for(let k=lo+1;k<=hi;k++)if(D[k].e)est.push(k);
+  if(D[f].e)est.unshift(f);
+  const n=hi-lo,pct=(r-1)*100,mean=n?((D[hi].i/D[lo].i)**(1/n)-1)*100:0;
+  $('out').innerHTML=`$ ${nf(res,2)}`;
+  $('line').textContent=`${'$ '+nf(a,2)} de ${lab(f)} equivalen a ${'$ '+nf(res,2)} de ${lab(t)}.`;
+  const st=$('st');
+  if(est.length){st.className='tag';st.textContent=`Incluye ${est.length} ${est.length>1?'meses estimados':'mes estimado'} (${est.map(lab).join(', ')})`}
+  else{st.className='tag ok';st.textContent='Todo con IPC publicado'}
+  $('facts').innerHTML=[[`${pct>=0?'+':''}${nf(pct,1)} %`,'Variación del período'],[`${n}`,n===1?'mes':'meses'],[`${nf(mean,2)} %`,'Promedio mensual'],[`$ ${nf(res-a,0)}`,'Diferencia']].map(x=>`<div><b>${x[0]}</b><span>${x[1]}</span></div>`).join('');
+  $('last').textContent=`Último IPC publicado: ${lab(LASTPUB)} (índice ${nf(D[LASTPUB].i,2)}).`;
+  // table
+  const rows=[];for(let k=lo;k<=hi;k++)rows.push(k);
+  $('tb').innerHTML=rows.map(k=>`<tr class="${D[k].e?'e':''}"><td>${lab(k)}</td><td>${k===lo?'—':nf(D[k].v,2)+' %'}</td><td>${nf(D[k].i,2)}</td><td>$ ${nf(a*D[k].i/D[f].i,0)}</td></tr>`).join('');
+  last={a,f,t,res,pct,est};
+  store.set('ipc.form',JSON.stringify({a:$('amt').value,f,t}));
+  draw();
+}
+function proj(){
+  const ks=[];for(let k=LASTPUB+1;k<=END&&ks.length<8;k++)ks.push(k);
+  $('pj').innerHTML=ks.map(k=>`<tr class="e"><td>${lab(k)}</td><td>${nf(D[k].v,2)} %</td><td style="color:var(--mut)">${D[k].src}</td></tr>`).join('');
+}
+const s=$('ch');
+function draw(){
+  const W=s.clientWidth,H=s.clientHeight;if(!W||!H)return;
+  const {a,f,t}=last;const lo=Math.min(f,t),hi=Math.max(f,t);
+  const pts=[];for(let k=lo;k<=hi;k++)pts.push([k,a*D[k].i/D[f].i]);
+  const L=W<520?8:12,R=W<520?92:120,T=18,B=28;
+  const ys=pts.map(p=>p[1]),y0=Math.min(...ys),y1=Math.max(...ys),pad=(y1-y0||y1||1)*.08;
+  const ymin=y0-pad,ymax=y1+pad;
+  const X=k=>L+(hi===lo?0.5:(k-lo)/(hi-lo))*(W-L-R),Y=v=>T+(1-(v-ymin)/(ymax-ymin))*(H-T-B);
+  const path=arr=>arr.map((p,i)=>`${i?'L':'M'}${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join('');
+  const pub=pts.filter(p=>!D[p[0]].e),est=pts.filter((p,i)=>D[p[0]].e||(pts[i+1]&&D[pts[i+1][0]].e));
+  let g='';
+  const span=hi-lo,step=Math.max(1,Math.ceil(span/(W<520?4:8)));
+  for(let k=lo;k<=hi;k+=step)g+=`<line x1="${X(k)}" x2="${X(k)}" y1="${T}" y2="${H-B}" stroke="var(--line)"/><text x="${X(k)}" y="${H-8}" text-anchor="${k===lo?'start':'middle'}">${lab(k)}</text>`;
+  if(pub.length){const ar=pub.concat([[pub[pub.length-1][0],ymin],[pub[0][0],ymin]]);g+=`<path d="${path(ar)}Z" fill="color-mix(in srgb,var(--pub) 14%,transparent)"/><path d="${path(pub)}" fill="none" stroke="var(--pub)" stroke-width="3" stroke-linejoin="round"/>`}
+  if(est.length>1){const ar=est.concat([[est[est.length-1][0],ymin],[est[0][0],ymin]]);g+=`<path d="${path(ar)}Z" fill="color-mix(in srgb,var(--est) 10%,transparent)"/><path d="${path(est)}" fill="none" stroke="var(--est)" stroke-width="3" stroke-dasharray="7 5"/>`}
+  const p0=pts[0],p1=pts[pts.length-1];
+  const ends=[[p0,f===lo?'f':'t'],[p1,f===lo?'t':'f']];
+  ends.forEach(([p])=>{g+=`<circle cx="${X(p[0])}" cy="${Y(p[1])}" r="5" fill="${D[p[0]].e?'var(--est)':'var(--pub)'}" stroke="var(--card)" stroke-width="2"/>`});
+  g+=`<text x="${X(p1[0])+10}" y="${Y(p1[1])+5}" style="fill:var(--ink);font-weight:800">$ ${nf(p1[1],0)}</text>`;
+  if(W>=420)g+=`<text x="${X(p0[0])+10}" y="${Math.min(H-B-6,Y(p0[1])+20)}">$ ${nf(p0[1],0)}</text>`;
+  s.innerHTML=g;
+}
+const ro=new ResizeObserver(draw);ro.observe(s);
+['amt','fm','fy','tm','ty'].forEach(id=>$(id).addEventListener('input',calc));
+$('f').addEventListener('submit',e=>e.preventDefault());
+$('cp').addEventListener('click',async()=>{const {a,f,t,res,pct,est}=last;const txt=`$ ${nf(a,2)} de ${lab(f)} → $ ${nf(res,2)} de ${lab(t)} (${nf(pct,2)} % IPC INDEC${est.length?`; ${est.length} mes(es) estimados con REM BCRA`:''})`;try{await navigator.clipboard.writeText(txt);$('cp').textContent='Copiado'}catch(e){$('cp').textContent='No se pudo copiar'}setTimeout(()=>$('cp').textContent='Copiar resultado',1800)});
+$('ap').addEventListener('click',()=>{store.set('ipc.pub',ta1.value);store.set('ipc.rem',ta2.value);store.set('ipc.flat',flatI.value);load();proj();calc();$('msg').textContent=`Aplicado. Último publicado: ${lab(LASTPUB)}.`});
+$('rs').addEventListener('click',()=>{['ipc.pub','ipc.rem','ipc.flat'].forEach(k=>{try{localStorage.removeItem(k)}catch(e){}});load();proj();calc();$('msg').textContent='Datos originales restaurados.'});
+proj();calc();
+}
+</script>
+</body>
+</html>
