@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calculadora de inflación IPC</title>
-<meta name="claude:search" content="Calculadora de inflación de Argentina con el IPC del INDEC: actualiza un monto entre dos meses. Si el índice de algún mes todavía no está publicado, lo estima con la mediana del REM del BCRA y lo marca como estimado. Muestra el monto ajustado grande, la variación, una curva del recorrido y el detalle de cada mes. Parecido a un actualizador de montos por IPC o una calculadora de inflación acumulada.">
+<meta name="claude:search" content="Calculadora de inflación de Argentina con el IPC del INDEC: actualiza el saldo pendiente de un presupuesto cobrado en cuotas (anticipo 40 %, contra proyecto 30 %, saldo final 30 %) entre el mes del presupuesto y el último mes cerrado. Si el índice de algún mes todavía no está publicado, lo estima con la mediana del REM del BCRA y lo marca como estimado. Muestra el monto ajustado grande, la variación, una curva del recorrido y el detalle de cada mes. Parecido a un actualizador de montos por IPC o una calculadora de inflación acumulada.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
@@ -50,6 +50,9 @@ svg text{font:13px Overpass,sans-serif;fill:var(--mut);paint-order:stroke;stroke
 .leg i{display:inline-block;width:22px;height:0;border-top:3px solid var(--pub);vertical-align:middle;margin-right:6px}
 .leg i.e{border-top:3px dashed var(--est)}
 .copy{align-self:flex-start}
+.lbl{font-weight:600;font-size:14px;color:var(--mut);margin-bottom:4px}
+#cuo td.pg{color:var(--mut)}
+#cuo tr.tot td{font-weight:800;border-bottom:0}
 h2{font-weight:800;font-size:24px;line-height:1.1;margin:0 0 12px}
 .two{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:20px}
 .scroll{overflow-x:auto;max-height:560px;overflow-y:auto}
@@ -70,26 +73,29 @@ a{color:inherit}
 <body>
 <section class="band"><div class="wrap">
   <h1>Calculadora de inflación IPC</h1>
-  <p class="sub">Actualiza un monto entre dos meses con el IPC nacional del INDEC. Los meses sin índice publicado se estiman con la mediana del REM del BCRA y quedan marcados en magenta.</p>
+  <p class="sub">Actualiza el saldo pendiente de un presupuesto con el IPC nacional del INDEC, hasta el último mes cerrado. Si ese mes todavía no tiene índice publicado, se estima con la mediana del REM del BCRA y queda marcado en magenta.</p>
   <div class="grid">
     <form class="panel inputs" id="f">
-      <div><label for="amt">Monto ($)</label><input id="amt" inputmode="decimal" value="100.000"></div>
+      <div><label for="amt">Presupuesto original ($)</label><input id="amt" inputmode="decimal" value="100.000"></div>
       <div class="row2">
-        <div><label for="fm">Desde</label><select id="fm"></select></div>
+        <div><label for="fm">Mes del presupuesto</label><select id="fm"></select></div>
         <div><label for="fy">Año</label><select id="fy"></select></div>
       </div>
       <div class="row2">
-        <div><label for="tm">Hasta</label><select id="tm"></select></div>
+        <div><label for="tm">Ajustar hasta</label><select id="tm"></select></div>
         <div><label for="ty">Año</label><select id="ty"></select></div>
       </div>
+      <div><label for="paid">Ya cobrado del presupuesto (%)</label><input id="paid" inputmode="decimal" value="40">
+        <div class="pre" id="pp" style="margin-top:8px"><button type="button" data-v="0">Nada</button><button type="button" data-v="40">Anticipo 40%</button><button type="button" data-v="70">+ Proyecto 70%</button></div></div>
       <div><label>Atajos</label><div class="pre" id="pre"></div></div>
       <p class="note" id="last"></p>
     </form>
     <div class="panel res">
       <div><span class="tag" id="st"></span></div>
-      <div class="big" id="out"></div>
+      <div><div class="lbl">Saldo a cobrar actualizado</div><div class="big" id="out"></div></div>
       <div id="line" class="sub" style="margin:0"></div>
       <div class="facts" id="facts"></div>
+      <div class="scroll" style="max-height:none"><table id="cuo"><thead><tr><th>Cuota</th><th>Estado</th><th>Original</th><th>Actualizado</th></tr></thead><tbody></tbody></table></div>
       <div class="fig"><svg id="ch" role="img" aria-label="Recorrido del monto mes a mes"></svg></div>
       <div class="leg"><span><i></i>IPC publicado (INDEC)</span><span><i class="e"></i>Estimado (REM BCRA)</span></div>
       <button class="copy" id="cp" type="button">Copiar resultado</button>
@@ -100,7 +106,7 @@ a{color:inherit}
 <section class="band" style="padding-top:0"><div class="wrap two">
   <div class="panel">
     <h2>Mes a mes en el período</h2>
-    <div class="scroll"><table><thead><tr><th>Mes</th><th>Var. mensual</th><th>Índice</th><th>Monto</th></tr></thead><tbody id="tb"></tbody></table></div>
+    <div class="scroll"><table><thead><tr><th>Mes</th><th>Var. mensual</th><th>Índice</th><th>Saldo</th></tr></thead><tbody id="tb"></tbody></table></div>
   </div>
   <div class="panel">
     <h2>Cómo se estima lo que falta</h2>
@@ -176,33 +182,42 @@ const years=[];for(let y=2016;y<=2027;y++)years.push(y);
 [$('fy'),$('ty')].forEach(s=>s.innerHTML=years.map(y=>`<option>${y}</option>`).join(''));
 const setK=(p,k)=>{$(p+'m').value=k%12;$(p+'y').value=Math.floor(k/12)};
 const getK=p=>{let k=+$(p+'y').value*12+ +$(p+'m').value;return Math.min(END,Math.max(START,k))};
-let saved=null;try{saved=JSON.parse(store.get('ipc.form')||'null')}catch(e){}
-$('amt').value=saved?.a??'100.000';
-setK('f',saved?.f??2025*12+11);setK('t',saved?.t??2026*12+11);
-const today=new Date(),kNow=today.getFullYear()*12+today.getMonth();
-const PRE=[['Último año',()=>[kNow-12,kNow]],['Desde dic. anterior',()=>[(today.getFullYear()-1)*12+11,kNow]],['Últimos 6 meses',()=>[kNow-6,kNow]],['Hasta hoy',()=>[getK('f'),kNow]]];
+const today=new Date(),kNow=today.getFullYear()*12+today.getMonth(),kCl=kNow-1; // kCl: último mes cerrado
+let saved=null;try{saved=JSON.parse(store.get('ipc.form2')||'null')}catch(e){}
+$('amt').value=saved?.a??'100.000';$('paid').value=saved?.p??'40';
+setK('f',saved?.f??kCl-6);setK('t',kCl); // siempre arranca ajustando hasta el último mes cerrado
+const CUO=[['Anticipo al confirmar',40],['Contra proyecto',30],['Saldo final',30]];
+const PRE=[['Hasta el mes pasado',()=>[getK('f'),kCl]],['Último año',()=>[kCl-12,kCl]],['Desde dic. anterior',()=>[(today.getFullYear()-1)*12+11,kCl]],['Últimos 6 meses',()=>[kCl-6,kCl]]];
+$('pp').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;$('paid').value=b.dataset.v;calc()});
 $('pre').innerHTML=PRE.map((p,i)=>`<button type="button" data-p="${i}">${p[0]}</button>`).join('');
 $('pre').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const [a,c]=PRE[b.dataset.p][1]();setK('f',a);setK('t',c);calc()});
 const amt=()=>{const t=$('amt').value.replace(/\./g,'').replace(',','.').replace(/[^\d.-]/g,'');const n=parseFloat(t);return isFinite(n)?n:0};
 let last={};
 function calc(){
-  const a=amt(),f=getK('f'),t=getK('t');
+  const tot=amt(),f=getK('f'),t=getK('t');
+  let pc=parseFloat($('paid').value.replace(',','.'));pc=isFinite(pc)?Math.min(100,Math.max(0,pc)):0;
+  const a=tot*(1-pc/100);
   const r=D[t].i/D[f].i,res=a*r,lo=Math.min(f,t),hi=Math.max(f,t);
   const est=[];for(let k=lo+1;k<=hi;k++)if(D[k].e)est.push(k);
   if(D[f].e)est.unshift(f);
   const n=hi-lo,pct=(r-1)*100,mean=n?((D[hi].i/D[lo].i)**(1/n)-1)*100:0;
   $('out').innerHTML=`$ ${nf(res,2)}`;
-  $('line').textContent=`${'$ '+nf(a,2)} de ${lab(f)} equivalen a ${'$ '+nf(res,2)} de ${lab(t)}.`;
+  $('line').textContent=`Presupuesto de $ ${nf(tot,2)} (${lab(f)}), cobrado ${nf(pc,1)} %: el saldo de $ ${nf(a,2)} ajustado a ${lab(t)} es $ ${nf(res,2)}.`;
+  let acc=0;const cr=CUO.map(([n,s])=>{const pend=Math.max(0,Math.min(s,acc+s-pc));acc+=s;const pa=s-pend;
+    const est=pend===0?'Cobrada':pa>0?`Cobrado ${nf(pa,1)} %`:'Pendiente';
+    return `<tr><td>${n} (${s} %)</td><td class="${pend===0?'pg':''}">${est}</td><td>$ ${nf(tot*s/100,0)}</td><td>${pend?'$ '+nf(tot*pend/100*r,0):'—'}</td></tr>`});
+  cr.push(`<tr class="tot"><td>Saldo a cobrar</td><td></td><td>$ ${nf(a,0)}</td><td>$ ${nf(res,0)}</td></tr>`);
+  $('cuo').tBodies[0].innerHTML=cr.join('');
   const st=$('st');
   if(est.length){st.className='tag';st.textContent=`Incluye ${est.length} ${est.length>1?'meses estimados':'mes estimado'} (${est.map(lab).join(', ')})`}
   else{st.className='tag ok';st.textContent='Todo con IPC publicado'}
-  $('facts').innerHTML=[[`${pct>=0?'+':''}${nf(pct,1)} %`,'Variación del período'],[`${n}`,n===1?'mes':'meses'],[`${nf(mean,2)} %`,'Promedio mensual'],[`$ ${nf(res-a,0)}`,'Diferencia']].map(x=>`<div><b>${x[0]}</b><span>${x[1]}</span></div>`).join('');
+  $('facts').innerHTML=[[`${pct>=0?'+':''}${nf(pct,1)} %`,'Variación del período'],[`${n}`,n===1?'mes':'meses'],[`${nf(mean,2)} %`,'Promedio mensual'],[`$ ${nf(res-a,0)}`,'Ajuste sobre el saldo']].map(x=>`<div><b>${x[0]}</b><span>${x[1]}</span></div>`).join('');
   $('last').textContent=`Último IPC publicado: ${lab(LASTPUB)} (índice ${nf(D[LASTPUB].i,2)}).`;
   // table
   const rows=[];for(let k=lo;k<=hi;k++)rows.push(k);
   $('tb').innerHTML=rows.map(k=>`<tr class="${D[k].e?'e':''}"><td>${lab(k)}</td><td>${k===lo?'—':nf(D[k].v,2)+' %'}</td><td>${nf(D[k].i,2)}</td><td>$ ${nf(a*D[k].i/D[f].i,0)}</td></tr>`).join('');
-  last={a,f,t,res,pct,est};
-  store.set('ipc.form',JSON.stringify({a:$('amt').value,f,t}));
+  last={a,f,t,res,pct,est,tot,pc};
+  store.set('ipc.form2',JSON.stringify({a:$('amt').value,p:$('paid').value,f}));
   draw();
 }
 function proj(){
@@ -233,9 +248,9 @@ function draw(){
   s.innerHTML=g;
 }
 const ro=new ResizeObserver(draw);ro.observe(s);
-['amt','fm','fy','tm','ty'].forEach(id=>$(id).addEventListener('input',calc));
+['amt','paid','fm','fy','tm','ty'].forEach(id=>$(id).addEventListener('input',calc));
 $('f').addEventListener('submit',e=>e.preventDefault());
-$('cp').addEventListener('click',async()=>{const {a,f,t,res,pct,est}=last;const txt=`$ ${nf(a,2)} de ${lab(f)} → $ ${nf(res,2)} de ${lab(t)} (${nf(pct,2)} % IPC INDEC${est.length?`; ${est.length} mes(es) estimados con REM BCRA`:''})`;try{await navigator.clipboard.writeText(txt);$('cp').textContent='Copiado'}catch(e){$('cp').textContent='No se pudo copiar'}setTimeout(()=>$('cp').textContent='Copiar resultado',1800)});
+$('cp').addEventListener('click',async()=>{const {a,f,t,res,pct,est,tot,pc}=last;const txt=`Presupuesto $ ${nf(tot,2)} (${lab(f)}), cobrado ${nf(pc,1)} %. Saldo $ ${nf(a,2)} actualizado a ${lab(t)}: $ ${nf(res,2)} (+${nf(pct,2)} % IPC INDEC${est.length?`; ${est.map(lab).join(', ')} estimado con REM BCRA`:''})`;try{await navigator.clipboard.writeText(txt);$('cp').textContent='Copiado'}catch(e){$('cp').textContent='No se pudo copiar'}setTimeout(()=>$('cp').textContent='Copiar resultado',1800)});
 $('ap').addEventListener('click',()=>{store.set('ipc.pub',ta1.value);store.set('ipc.rem',ta2.value);store.set('ipc.flat',flatI.value);load();proj();calc();$('msg').textContent=`Aplicado. Último publicado: ${lab(LASTPUB)}.`});
 $('rs').addEventListener('click',()=>{['ipc.pub','ipc.rem','ipc.flat'].forEach(k=>{try{localStorage.removeItem(k)}catch(e){}});load();proj();calc();$('msg').textContent='Datos originales restaurados.'});
 proj();calc();
