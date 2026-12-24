@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Calculadora de inflación IPC</title>
-<meta name="claude:search" content="Calculadora de inflación de Argentina con el IPC del INDEC: actualiza el saldo pendiente de un presupuesto cobrado en cuotas (anticipo 40 %, contra proyecto 30 %, saldo final 30 %) entre el mes del presupuesto y el último mes cerrado. Si el índice de algún mes todavía no está publicado, lo estima con la mediana del REM del BCRA y lo marca como estimado. Muestra el monto ajustado grande, la variación, una curva del recorrido y el detalle de cada mes. Parecido a un actualizador de montos por IPC o una calculadora de inflación acumulada.">
+<meta name="claude:search" content="Calculadora de inflación de Argentina con el IPC del INDEC: actualiza el saldo pendiente de un presupuesto cobrado en cuotas (anticipo 40 %, contra proyecto 30 %, saldo final 30 %) entre el mes del presupuesto y el último mes cerrado. Si el índice de algún mes todavía no está publicado, lo estima con la mediana del REM del BCRA y lo marca como estimado. Muestra el saldo ajustado grande, las cuotas, una curva del recorrido y el detalle de cada mes, y se puede descargar como PDF. Parecido a un actualizador de montos por IPC o una calculadora de inflación acumulada.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
@@ -98,7 +98,8 @@ a{color:inherit}
       <div class="scroll" style="max-height:none"><table id="cuo"><thead><tr><th>Cuota</th><th>Estado</th><th>Original</th><th>Actualizado</th></tr></thead><tbody></tbody></table></div>
       <div class="fig"><svg id="ch" role="img" aria-label="Recorrido del monto mes a mes"></svg></div>
       <div class="leg"><span><i></i>IPC publicado (INDEC)</span><span><i class="e"></i>Estimado (REM BCRA)</span></div>
-      <button class="copy" id="cp" type="button">Copiar resultado</button>
+      <div class="pre"><button class="copy" id="cp" type="button">Copiar resultado</button><button class="pri" id="pdf" type="button" hidden>Descargar PDF</button></div>
+      <p class="note" id="pdfm" style="margin:0"></p>
     </div>
   </div>
 </div></section>
@@ -128,6 +129,7 @@ a{color:inherit}
   </div>
 </div></section>
 
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" defer></script>
 <script>
 {
 const MES=['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
@@ -256,6 +258,52 @@ $('cp').addEventListener('click',async()=>{const {a,f,t,res,pct,est,tot,pc}=last
 $('ap').addEventListener('click',()=>{store.set('ipc.pub',ta1.value);store.set('ipc.rem',ta2.value);store.set('ipc.flat',flatI.value);load();proj();calc();$('msg').textContent=`Aplicado. Último publicado: ${lab(LASTPUB)}.`});
 $('rs').addEventListener('click',()=>{['ipc.pub','ipc.rem','ipc.flat'].forEach(k=>{try{localStorage.removeItem(k)}catch(e){}});load();proj();calc();$('msg').textContent='Datos originales restaurados.'});
 proj();calc();
+// PDF
+const pdfB=$('pdf'),pdfM=$('pdfm');let dl=null;
+window.claude?.use?.('downloads').then(d=>{dl=d;if(d)pdfB.hidden=false}).catch(()=>{});
+function makePdf(){
+  const {jsPDF}=window.jspdf;const doc=new jsPDF({unit:'mm',format:'a4'});
+  const {a,f,t,res,pct,est,tot,pc}=last;const lo=Math.min(f,t),hi=Math.max(f,t),r=D[t].i/D[f].i;
+  const M=16,PW=210,ink=[19,36,46],mut=[77,95,104],pub=[168,85,27],es=[214,18,126];
+  const $$=n=>'$ '+nf(n,2);let y=20;
+  const txt=(s,x,yy,o={})=>{doc.setFont('helvetica',o.b?'bold':'normal');doc.setFontSize(o.s||10);doc.setTextColor(...(o.c||ink));doc.text(String(s),x,yy,o.r?{align:'right'}:undefined)};
+  txt('Actualización de saldo por IPC',M,y,{s:20,b:1});y+=7;
+  txt(`Emitido el ${new Date().toLocaleDateString('es-AR')} - IPC nacional INDEC (base dic-2016=100)`,M,y,{c:mut});y+=10;
+  const kv=[['Presupuesto original',$$(tot)],['Mes del presupuesto',lab(f)],['Ajustado hasta',lab(t)],['Cobrado',nf(pc,1)+' % ('+$$(tot*pc/100)+')'],['Saldo original',$$(a)]];
+  kv.forEach(([k,v])=>{txt(k,M,y,{c:mut});txt(v,M+60,y,{b:1});y+=6});y+=4;
+  doc.setFillColor(191,227,238);doc.rect(M,y,PW-2*M,24,'F');
+  txt('Saldo a cobrar actualizado',M+5,y+8,{c:mut});txt($$(res),M+5,y+19,{s:22,b:1});
+  txt(`${pct>=0?'+':''}${nf(pct,2)} % en ${hi-lo} meses`,PW-M-5,y+11,{b:1,r:1});txt(`Ajuste: ${$$(res-a)}`,PW-M-5,y+18,{r:1,c:mut});y+=32;
+  if(est.length){txt(`Incluye ${est.length} mes(es) estimado(s) con la mediana del REM del BCRA: ${est.map(lab).join(', ')}.`,M,y,{c:es});y+=8}
+  const table=(head,rows,cols,opt={})=>{doc.setDrawColor(217,220,203);txt('',0,0);
+    head.forEach((h,i)=>txt(h,cols[i],y,{b:1,c:mut,r:i>0}));y+=2;doc.line(M,y,PW-M,y);y+=5;
+    rows.forEach(rw=>{if(y>280){doc.addPage();y=20}const c=rw.est?es:ink;rw.cells.forEach((v,i)=>txt(v,cols[i],y,{c,b:rw.b,r:i>0}));y+=2;doc.line(M,y,PW-M,y);y+=5})};
+  txt('Cuotas',M,y,{s:13,b:1});y+=7;
+  let acc=0;const cr=CUO.map(([n,sh])=>{const pend=Math.max(0,Math.min(sh,acc+sh-pc));acc+=sh;const pa=sh-pend;
+    return {cells:[`${n} (${sh} %)`,pend===0?'Cobrada':pa>0?`Cobrado ${nf(pa,1)} %`:'Pendiente',$$(tot*sh/100),pend?$$(tot*pend/100*r):'-']}});
+  cr.push({b:1,cells:['Saldo a cobrar','',$$(a),$$(res)]});
+  table(['Cuota','Estado','Original','Actualizado'],cr,[M,120,155,PW-M]);y+=4;
+  // gráfico
+  const gx=M,gw=PW-2*M-28,gh=38,gy=y+2;const pts=[];for(let k=lo;k<=hi;k++)pts.push([k,a*D[k].i/D[f].i]);
+  const vs=pts.map(p=>p[1]),v0=Math.min(...vs),v1=Math.max(...vs)||1,X=k=>gx+(hi===lo?0:(k-lo)/(hi-lo))*gw,Y=v=>gy+gh-(v1===v0?gh/2:(v-v0)/(v1-v0)*gh);
+  doc.setLineWidth(.8);
+  for(let i=1;i<pts.length;i++){const e=D[pts[i][0]].e;doc.setDrawColor(...(e?es:pub));doc.setLineDashPattern(e?[1.5,1.2]:[],0);doc.line(X(pts[i-1][0]),Y(pts[i-1][1]),X(pts[i][0]),Y(pts[i][1]))}
+  doc.setLineDashPattern([],0);doc.setLineWidth(.2);
+  txt($$(pts[pts.length-1][1]).replace(/,\d\d$/,''),X(hi)+2,Y(pts[pts.length-1][1])+1,{s:8,b:1});
+  txt(lab(lo),gx,gy+gh+5,{s:8,c:mut});txt(lab(hi),gx+gw,gy+gh+5,{s:8,c:mut,r:1});y=gy+gh+13;
+  txt('Mes a mes',M,y,{s:13,b:1});y+=7;
+  const rows=[];for(let k=lo;k<=hi;k++)rows.push({est:D[k].e,cells:[lab(k)+(D[k].e?' (est.)':''),k===lo?'-':nf(D[k].v,2)+' %',nf(D[k].i,2),$$(a*D[k].i/D[f].i)]});
+  table(['Mes','Var. mensual','Índice','Saldo'],rows,[M,110,145,PW-M]);
+  if(y>270){doc.addPage();y=20}y+=4;
+  doc.setFontSize(8);doc.setTextColor(...mut);doc.text(doc.splitTextToSize(`Fuente: INDEC, IPC nacional; meses sin publicar estimados con la mediana del REM del BCRA. Último IPC publicado: ${lab(LASTPUB)}. Saldo actualizado = saldo original x índice final / índice inicial.`,PW-2*M),M,y);
+  return doc.output('arraybuffer');
+}
+pdfB.addEventListener('click',async()=>{
+  if(!dl)return;if(!window.jspdf){pdfM.textContent='Cargando el generador de PDF, probá de nuevo en un segundo.';return}
+  const {f,t}=last;
+  try{const r=await dl.save({filename:`saldo-ipc-${key(f)}-a-${key(t)}.pdf`,data:makePdf()});pdfM.textContent=r.status==='saved'?'PDF descargado.':''}
+  catch(e){pdfM.textContent=e?.code==='declined'?'Descarga cancelada.':e?.code==='rate_limited'?'Esperá un momento y probá de nuevo.':e?.code==='host_unavailable'?'Esta app no puede guardar archivos: abrí la calculadora en un navegador.':'No se pudo generar el PDF.';if(e?.code==='unavailable')pdfB.hidden=true}
+});
 }
 </script>
 </body>
