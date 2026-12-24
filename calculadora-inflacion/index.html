@@ -112,12 +112,12 @@ a{color:inherit}
     <h2>Cómo se estima lo que falta</h2>
     <p style="margin-top:0">El índice se encadena: monto × índice final ÷ índice inicial. Para cada mes sin dato del INDEC se aplica la variación mensual esperada del <a href="https://www.bcra.gob.ar/PublicacionesEstadisticas/Relevamiento_Expectativas_de_Mercado.asp">REM del BCRA</a> (mediana de consultoras). Más allá del horizonte del REM se usa un supuesto plano, también editable.</p>
     <div class="scroll" style="max-height:none"><table><thead><tr><th>Mes</th><th>Var. usada</th><th>Fuente</th></tr></thead><tbody id="pj"></tbody></table></div>
-    <p class="note">Datos cargados al 10/12/2026. El IPC de noviembre 2026 lo publica el INDEC a mediados de diciembre: cuando salga, cargalo abajo y el mes deja de ser estimado.</p>
+    <p class="note">Datos cargados al 24/12/2026, con el IPC de noviembre 2026 (1,5 %) ya publicado. El de diciembre sale a mediados de enero: cuando salga, cargalo abajo y el mes deja de ser estimado.</p>
     <details style="margin-top:8px">
       <summary>Actualizar datos</summary>
       <p class="note">Una línea por mes: <code>AAAA-MM,variación%</code>. Lo que cargues en "Publicados" reemplaza la proyección; en "Proyección" cambia la estimación. Se guarda en este navegador.</p>
       <label for="ta1" style="margin-top:10px">Publicados nuevos (INDEC)</label>
-      <textarea id="ta1" placeholder="2026-11,1.9"></textarea>
+      <textarea id="ta1" placeholder="2026-12,1.8"></textarea>
       <label for="ta2" style="margin-top:10px">Proyección mensual (REM)</label>
       <textarea id="ta2"></textarea>
       <label for="flat" style="margin-top:10px">Supuesto después del REM (% mensual)</label>
@@ -146,7 +146,8 @@ const IDX0=[100,
 const V25=[2.2,2.4,3.7,2.8,1.5,1.6,1.9,1.9,2.1,2.3,2.5];
 const V26=[2.8,2.9,2.9,3.4,2.6,2.1,1.9,2.1,1.7,1.93,2.17];
 const ANC=[9841.36,12785.9];
-const REM0=[['2026-11',1.8],['2026-12',1.8],['2027-01',1.8],['2027-02',1.7],['2027-03',1.7],['2027-04',1.6],['2027-05',1.6]];
+const NOV26=12980.68; // INDEC nov-2026: +1,5 % (publicado 15/12/2026)
+const REM0=[['2026-12',1.8],['2027-01',1.8],['2027-02',1.7],['2027-03',1.7],['2027-04',1.6],['2027-05',1.6]];
 const START=2016*12+11, END=2027*12+11;
 const key=k=>`${Math.floor(k/12)}-${String(k%12+1).padStart(2,'0')}`;
 const kOf=s=>{const [y,m]=s.split('-').map(Number);return y*12+m-1};
@@ -160,7 +161,8 @@ function build(extra,rem,flat){
   D={};let k=START;IDX0.forEach(v=>{D[k]={i:v,e:false,src:'INDEC'};k++});
   const seg=(vars,from,anchor)=>{let c=D[from].i;const raw=vars.map(v=>c*=1+v/100);const f=(anchor/raw[raw.length-1])**(1/vars.length);let x=D[from].i;vars.forEach((v,j)=>{x=x*(1+v/100)*f;D[from+1+j]={i:x,e:false,src:'INDEC'}})};
   seg(V25,2024*12+11,ANC[0]);seg(V26,2025*12+10,ANC[1]);
-  k=2026*12+9;
+  D[2026*12+10]={i:NOV26,e:false,src:'INDEC'};
+  k=2026*12+10;
   const ex=new Map(extra),rm=new Map(rem);
   while(ex.has(k+1)){D[k+1]={i:D[k].i*(1+ex.get(k+1)/100),e:false,src:'INDEC (cargado)'};k++}
   LASTPUB=k;
