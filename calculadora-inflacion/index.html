@@ -38,8 +38,6 @@ button.pri{background:var(--ink);color:#fff;border-color:var(--ink)}
 .facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(9em,1fr));gap:10px 20px;border-top:1px solid var(--line);padding-top:14px}
 .facts b{display:block;font-weight:700;font-size:20px;white-space:nowrap}
 .facts span{color:var(--mut);font-size:13px}
-.tag{font-size:13px;color:var(--mut)}
-.tag:not(.ok){color:var(--clayink);background:var(--clay);padding:4px 8px;border-radius:3px}
 .lbl{font-size:13px;color:var(--mut);margin-bottom:6px}
 #cuo td.pg{color:var(--mut)}
 #cuo tr.tot td{font-weight:700;border-bottom:0}
@@ -85,7 +83,6 @@ footer.band{padding-top:0}
       <p class="note" id="last"></p>
     </form>
     <div class="panel res">
-      <div><span class="tag" id="st"></span></div>
       <div><div class="lbl">Saldo a cobrar actualizado</div><div class="big" id="out"></div></div>
       <div id="line" class="sub" style="margin:0"></div>
       <div class="facts" id="facts"></div>
@@ -121,7 +118,7 @@ footer.band{padding-top:0}
   </div>
 </div></section>
 
-<footer class="band"><div class="wrap"><p class="foot"><sup class="ast">*</sup> Actualiza el saldo pendiente de un presupuesto con el IPC nacional del INDEC, hasta el último mes cerrado. Si ese mes todavía no tiene índice publicado, se estima con la mediana del REM del BCRA y se marca como estimado.</p></div></footer>
+<footer class="band"><div class="wrap"><p class="foot"><sup class="ast">*</sup> Actualiza el saldo pendiente de un presupuesto con el IPC nacional del INDEC, hasta el último mes cerrado. Si ese mes todavía no tiene índice publicado, se estima con la mediana del REM del BCRA y se marca como estimado. <span id="st"></span></p></div></footer>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" defer></script>
 <script>
@@ -207,8 +204,7 @@ function calc(){
   cr.push(`<tr class="tot"><td>Saldo a cobrar</td><td></td><td>$ ${nf(a,0)}</td><td>$ ${nf(res,0)}</td></tr>`);
   $('cuo').tBodies[0].innerHTML=cr.join('');
   const st=$('st');
-  if(est.length){st.className='tag';st.textContent=`Incluye ${est.length} ${est.length>1?'meses estimados':'mes estimado'} (${est.map(lab).join(', ')})`}
-  else{st.className='tag ok';st.textContent='Todo con IPC publicado'}
+  st.textContent=est.length?`En este cálculo hay ${est.length} ${est.length>1?'meses estimados':'mes estimado'}: ${est.map(lab).join(', ')}.`:'En este cálculo todos los meses tienen IPC publicado.';
   $('facts').innerHTML=[[`${pct>=0?'+':''}${nf(pct,1)} %`,'Variación del período'],[`${n}`,n===1?'mes':'meses'],[`${nf(mean,2)} %`,'Promedio mensual'],[`$ ${nf(res-a,0)}`,'Ajuste sobre el saldo']].map(x=>`<div><b>${x[0]}</b><span>${x[1]}</span></div>`).join('');
   $('last').textContent=`Último IPC publicado: ${lab(LASTPUB)} (índice ${nf(D[LASTPUB].i,2)}).`;
   // table
@@ -244,7 +240,6 @@ function makePdf(){
   doc.setFillColor(232,235,228);doc.rect(M,y,PW-2*M,24,'F');
   txt('Saldo a cobrar actualizado',M+5,y+8,{c:mut});txt($$(res),M+5,y+19,{s:22,b:1});
   txt(`${pct>=0?'+':''}${nf(pct,2)} % en ${hi-lo} meses`,PW-M-5,y+11,{b:1,r:1});txt(`Ajuste: ${$$(res-a)}`,PW-M-5,y+18,{r:1,c:mut});y+=32;
-  if(est.length){txt(`Incluye ${est.length} mes(es) estimado(s) con la mediana del REM del BCRA: ${est.map(lab).join(', ')}.`,M,y,{c:es});y+=8}
   const table=(head,rows,cols,opt={})=>{doc.setDrawColor(226,222,215);txt('',0,0);
     head.forEach((h,i)=>txt(h,cols[i],y,{b:1,c:mut,r:i>0}));y+=2;doc.line(M,y,PW-M,y);y+=5;
     rows.forEach(rw=>{if(y>280){doc.addPage();y=20}const c=rw.est?es:ink;rw.cells.forEach((v,i)=>txt(v,cols[i],y,{c,b:rw.b,r:i>0}));y+=2;doc.line(M,y,PW-M,y);y+=5})};
@@ -257,7 +252,7 @@ function makePdf(){
   const rows=[];for(let k=lo;k<=hi;k++)rows.push({est:D[k].e,cells:[lab(k)+(D[k].e?' (est.)':''),k===lo?'-':nf(D[k].v,2)+' %',nf(D[k].i,2),$$(a*D[k].i/D[f].i)]});
   table(['Mes','Var. mensual','Índice','Saldo'],rows,[M,110,145,PW-M]);
   if(y>270){doc.addPage();y=20}y+=4;
-  doc.setFontSize(8);doc.setTextColor(...mut);doc.text(doc.splitTextToSize(`Fuente: INDEC, IPC nacional; meses sin publicar estimados con la mediana del REM del BCRA. Último IPC publicado: ${lab(LASTPUB)}. Saldo actualizado = saldo original x índice final / índice inicial.`,PW-2*M),M,y);
+  doc.setFontSize(8);doc.setTextColor(...mut);doc.text(doc.splitTextToSize(`Fuente: INDEC, IPC nacional; meses sin publicar estimados con la mediana del REM del BCRA. Último IPC publicado: ${lab(LASTPUB)}. Saldo actualizado = saldo original x índice final / índice inicial. ${est.length?`* Meses estimados en este cálculo: ${est.map(lab).join(', ')}.`:'Todos los meses del cálculo tienen IPC publicado.'}`,PW-2*M),M,y);
   return doc.output('arraybuffer');
 }
 pdfB.addEventListener('click',async()=>{
