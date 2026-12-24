@@ -48,7 +48,6 @@ table{border-collapse:collapse;width:100%;font-size:14px}
 th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
 th:first-child,td:first-child{text-align:left}
 th{font-weight:700;font-size:12px;color:var(--mut);position:sticky;top:0;background:var(--card)}
-tr.e td{background:var(--clay);color:var(--clayink)}
 tr.e td:first-child::after{content:" est.";font-size:12px}
 p.note{font-size:13px;color:var(--mut);margin:8px 0 0}
 textarea{font:13px/1.5 Arial,Helvetica,sans-serif;width:100%;min-height:150px;padding:10px;border-radius:3px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
@@ -242,7 +241,7 @@ function makePdf(){
   txt(`${pct>=0?'+':''}${nf(pct,2)} % en ${hi-lo} meses`,PW-M-5,y+11,{b:1,r:1});txt(`Ajuste: ${$$(res-a)}`,PW-M-5,y+18,{r:1,c:mut});y+=32;
   const table=(head,rows,cols,opt={})=>{doc.setDrawColor(226,222,215);txt('',0,0);
     head.forEach((h,i)=>txt(h,cols[i],y,{b:1,c:mut,r:i>0}));y+=2;doc.line(M,y,PW-M,y);y+=5;
-    rows.forEach(rw=>{if(y>280){doc.addPage();y=20}const c=rw.est?es:ink;rw.cells.forEach((v,i)=>txt(v,cols[i],y,{c,b:rw.b,r:i>0}));y+=2;doc.line(M,y,PW-M,y);y+=5})};
+    rows.forEach(rw=>{if(y>280){doc.addPage();y=20}const c=ink;rw.cells.forEach((v,i)=>txt(v,cols[i],y,{c,b:rw.b,r:i>0}));y+=2;doc.line(M,y,PW-M,y);y+=5})};
   txt('Cuotas',M,y,{s:13,b:1});y+=7;
   let acc=0;const cr=CUO.map(([n,sh])=>{const pend=Math.max(0,Math.min(sh,acc+sh-pc));acc+=sh;const pa=sh-pend;
     return {cells:[`${n} (${sh} %)`,pend===0?'Cobrada':pa>0?`Cobrado ${nf(pa,1)} %`:'Pendiente',$$(tot*sh/100),pend?$$(tot*pend/100*r):'-']}});
