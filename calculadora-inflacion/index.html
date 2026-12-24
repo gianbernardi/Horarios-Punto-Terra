@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Actualización de presupuesto de proyecto</title>
-<meta name="claude:search" content="Actualización de presupuesto de proyecto por inflación de Argentina con el IPC del INDEC: actualiza el saldo pendiente de un presupuesto cobrado en cuotas (anticipo 40 %, contra proyecto 30 %, saldo final 30 %) entre el mes del presupuesto y el último mes cerrado. Si el índice de algún mes todavía no está publicado, lo estima con la mediana del REM del BCRA y lo marca como estimado. Muestra el saldo ajustado grande, las cuotas y el detalle de cada mes, con el logo del estudio, y se puede descargar como PDF. Parecido a un actualizador de montos por IPC o una calculadora de inflación acumulada.">
+<meta name="claude:search" content="Actualización de presupuesto de proyecto por inflación de Argentina con el IPC del INDEC: actualiza el saldo pendiente de un presupuesto cobrado en cuotas (anticipo 40 %, contra proyecto 30 %, saldo final 30 %) entre el mes del presupuesto y el último mes cerrado. Si el índice de algún mes todavía no está publicado, lo estima con la mediana del REM del BCRA y lo marca como estimado. Arranca en blanco; el dueño puede guardar clientes con su presupuesto y cargar cobranzas, que se descuentan llevadas a valores del presupuesto. Muestra el saldo ajustado, las cuotas y el detalle mensual, y se descarga como PDF. Parecido a un actualizador de montos por IPC o una calculadora de inflación acumulada.">
 <style>
 /* VOICE work: a studio's fee statement, quiet and exact
    IDEA an architect's letterhead sheet: logo, figures, ruled tables, nothing else
@@ -14,6 +14,7 @@
    LAYOUT laptop: inputs left, result right, tables below; phone: header, result, inputs, tables */
 :root{color-scheme:light;--bg:#f4f2ee;--card:#ffffff;--ink:#222222;--mut:#6e6a64;--line:#e2ded7;--sage:#e8ebe4;--clay:#f3e5e0;--clayink:#8a4b3f}
 *{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
 html,body{margin:0}
 body{background:var(--bg);color:var(--ink);font:16px/1.5 Arial,Helvetica,sans-serif;overflow-x:clip}
 .band{padding:clamp(20px,3.5vw,48px) max(5vw,16px)}
@@ -54,11 +55,25 @@ textarea{font:13px/1.5 Arial,Helvetica,sans-serif;width:100%;min-height:150px;pa
 details summary{cursor:pointer;font-weight:700;min-height:44px;display:flex;align-items:center}
 a{color:inherit}
 footer.band{padding-top:0}
+.cl{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
+.sheet{background:var(--card);border:1px solid var(--line);border-radius:4px;padding:14px;display:flex;flex-direction:column;gap:12px}
+.inputs .sheet{background:#f7f8f5}
+.row3{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.4fr);gap:10px}
+.cobh{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:16px;margin-bottom:10px}
+#cobW{display:flex;flex-direction:column;gap:10px}
+#cbt td:nth-child(4){white-space:normal;text-align:left;color:var(--mut)}
+#cbt th:nth-child(4){text-align:left}
+.x{min-height:32px;padding:2px 10px;border-color:transparent;color:var(--mut)}
+.ghost{border-color:transparent;color:var(--mut);padding-left:0}
+.ghost.warn{color:#9b3b2f}
+.err{color:#9b3b2f}
+.cobro{font-size:14px;color:var(--mut)}
+button:disabled{opacity:.5;cursor:default}
 .foot{color:var(--mut);font-size:12px;margin:0;border-top:1px solid var(--line);padding-top:12px;max-width:none}
 .ast{font-size:.45em;font-weight:400;color:var(--mut);vertical-align:super;margin-left:2px}
 .foot .ast{font-size:10px;margin:0 2px 0 0}
 @media(max-width:820px){.grid,.two{grid-template-columns:minmax(0,1fr)}.inputs{order:2}}
-@media(max-width:600px){table{font-size:13px}th,td{padding:6px 4px}.head img{width:52px;height:52px}}
+@media(max-width:600px){.row3{grid-template-columns:minmax(0,1fr)}table{font-size:13px}th,td{padding:6px 4px}.head img{width:52px;height:52px}}
 </style>
 </head>
 <body>
@@ -67,7 +82,17 @@ footer.band{padding-top:0}
   <h1>Actualización de presupuesto de proyecto<sup class="ast">*</sup></h1></div></header>
   <div class="grid">
     <form class="panel inputs" id="f">
-      <div><label for="amt">Presupuesto original ($)</label><input id="amt" inputmode="decimal" value="100.000"></div>
+      <div id="cliW" hidden><label for="cli">Cliente</label>
+        <div class="cl"><select id="cli"><option value="">Cálculo libre (sin guardar)</option></select><button type="button" id="nc">Nuevo cliente</button></div>
+        <p class="note" id="dbm"></p></div>
+      <div id="ncf" class="sheet" hidden>
+        <div><label for="ncn">Nombre del cliente</label><input id="ncn" autocomplete="off"></div>
+        <div><label for="ncp">Proyecto (opcional)</label><input id="ncp" autocomplete="off"></div>
+        <p class="note" style="margin:0">Se guarda con el presupuesto y el mes que cargues abajo.</p>
+        <div class="pre"><button class="pri" type="button" id="ncs">Guardar cliente</button><button type="button" id="ncx">Cancelar</button></div>
+        <p class="note err" id="ncm"></p>
+      </div>
+      <div><label for="amt">Presupuesto original ($)</label><input id="amt" inputmode="decimal" placeholder="Ej. 1.500.000"></div>
       <div class="row2">
         <div><label for="fm">Mes del presupuesto</label><select id="fm"></select></div>
         <div><label for="fy">Año</label><select id="fy"></select></div>
@@ -76,7 +101,8 @@ footer.band{padding-top:0}
         <div><label for="tm">Ajustar hasta</label><select id="tm"></select></div>
         <div><label for="ty">Año</label><select id="ty"></select></div>
       </div>
-      <div><label for="paid">Ya cobrado del presupuesto (%)</label><input id="paid" inputmode="decimal" value="40">
+      <div id="svW" hidden><button class="pri" type="button" id="sv">Guardar cambios del cliente</button></div>
+      <div id="paidW"><label for="paid">Ya cobrado del presupuesto (%)</label><input id="paid" inputmode="decimal" placeholder="0">
         <div class="pre" id="pp" style="margin-top:8px"><button type="button" data-v="0">Nada</button><button type="button" data-v="40">Anticipo 40%</button><button type="button" data-v="70">+ Proyecto 70%</button></div></div>
       <div><label>Atajos</label><div class="pre" id="pre"></div></div>
       <p class="note" id="last"></p>
@@ -86,6 +112,21 @@ footer.band{padding-top:0}
       <div id="line" class="sub" style="margin:0"></div>
       <div class="facts" id="facts"></div>
       <div class="scroll" style="max-height:none"><table id="cuo"><thead><tr><th>Cuota</th><th>Estado</th><th>Original</th><th>Actualizado</th></tr></thead><tbody></tbody></table></div>
+      <div id="cobW">
+        <div class="cobh"><h2 style="margin:0">Cobranzas</h2><button class="pri" type="button" id="cb">Cargar cobranza</button></div>
+        <div id="cbf" class="sheet" hidden>
+          <div class="row3">
+            <div><label for="cbd">Fecha</label><input id="cbd" type="date"></div>
+            <div><label for="cbm">Monto ($)</label><input id="cbm" inputmode="decimal"></div>
+            <div><label for="cbn">Nota (opcional)</label><input id="cbn" placeholder="Anticipo, proyecto…"></div>
+          </div>
+          <div class="pre"><button class="pri" type="button" id="cbs">Guardar cobranza</button><button type="button" id="cbx">Cancelar</button></div>
+        </div>
+        <p class="note" id="cbmsg"></p>
+        <div class="scroll" style="max-height:none" id="cbtW" hidden><table id="cbt"><thead><tr><th>Fecha</th><th>Monto</th><th>En $ del presupuesto</th><th>Nota</th><th></th></tr></thead><tbody></tbody></table></div>
+        <p class="note" id="cbexp" hidden>Cada cobranza se lleva a pesos del mes del presupuesto con el IPC (monto × índice del presupuesto ÷ índice del mes cobrado). Así se descuenta del presupuesto en valores comparables.</p>
+        <div id="delW" hidden><button type="button" id="del" class="ghost">Eliminar cliente</button></div>
+      </div>
       <div class="pre"><button id="cp" type="button">Copiar resultado</button><button class="pri" id="pdf" type="button">Descargar PDF</button></div>
       <p class="note" id="pdfm" style="margin:0"></p>
     </div>
@@ -172,31 +213,44 @@ function load(){
 load();
 // selects
 const years=[];for(let y=2016;y<=2027;y++)years.push(y);
-[$('fm'),$('tm')].forEach(s=>s.innerHTML=MESL.map((m,i)=>`<option value="${i}">${m}</option>`).join(''));
-[$('fy'),$('ty')].forEach(s=>s.innerHTML=years.map(y=>`<option>${y}</option>`).join(''));
+[$('fm'),$('tm')].forEach(s=>s.innerHTML=(s.id==='fm'?'<option value="">Mes</option>':'')+MESL.map((m,i)=>`<option value="${i}">${m}</option>`).join(''));
+[$('fy'),$('ty')].forEach(s=>s.innerHTML=(s.id==='fy'?'<option value="">Año</option>':'')+years.map(y=>`<option>${y}</option>`).join(''));
 const setK=(p,k)=>{$(p+'m').value=k%12;$(p+'y').value=Math.floor(k/12)};
-const getK=p=>{let k=+$(p+'y').value*12+ +$(p+'m').value;return Math.min(END,Math.max(START,k))};
+const getK=p=>{const m=$(p+'m').value,yy=$(p+'y').value;if(m===''||yy==='')return null;return Math.min(END,Math.max(START,+yy*12+ +m))};
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const num=v=>{const t=String(v??'').replace(/\./g,'').replace(',','.').replace(/[^\d.-]/g,'');const n=parseFloat(t);return isFinite(n)?n:0};
+const clampK=k=>Math.min(END,Math.max(START,k));
 const today=new Date(),kNow=today.getFullYear()*12+today.getMonth(),kCl=kNow-1; // kCl: último mes cerrado
-let saved=null;try{saved=JSON.parse(store.get('ipc.form2')||'null')}catch(e){}
-$('amt').value=saved?.a??'100.000';$('paid').value=saved?.p??'40';
-setK('f',saved?.f??kCl-6);setK('t',kCl); // siempre arranca ajustando hasta el último mes cerrado
+setK('t',kCl); // arranca en blanco y ajustando hasta el último mes cerrado
+let cur=null; // cliente elegido
 const CUO=[['Anticipo al confirmar',40],['Contra proyecto',30],['Saldo final',30]];
 const PRE=[['Hasta el mes pasado',()=>[getK('f'),kCl]],['Último año',()=>[kCl-12,kCl]],['Desde dic. anterior',()=>[(today.getFullYear()-1)*12+11,kCl]],['Últimos 6 meses',()=>[kCl-6,kCl]]];
 $('pp').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;$('paid').value=b.dataset.v;calc()});
 $('pre').innerHTML=PRE.map((p,i)=>`<button type="button" data-p="${i}">${p[0]}</button>`).join('');
-$('pre').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const [a,c]=PRE[b.dataset.p][1]();setK('f',a);setK('t',c);calc()});
-const amt=()=>{const t=$('amt').value.replace(/\./g,'').replace(',','.').replace(/[^\d.-]/g,'');const n=parseFloat(t);return isFinite(n)?n:0};
+$('pre').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const [a,c]=PRE[b.dataset.p][1]();if(a!=null)setK('f',a);setK('t',c);markDirty();calc()});
+const amt=()=>num($('amt').value);
 let last={};
 function calc(){
   const tot=amt(),f=getK('f'),t=getK('t');
-  let pc=parseFloat($('paid').value.replace(',','.'));pc=isFinite(pc)?Math.min(100,Math.max(0,pc)):0;
+  const ready=tot>0&&f!=null;
+  $('cp').disabled=$('pdf').disabled=!ready;
+  if(!ready){
+    $('out').textContent='$ —';$('line').textContent='Cargá el presupuesto y el mes del presupuesto para ver el saldo actualizado.';
+    $('facts').innerHTML='';$('cuo').tBodies[0].innerHTML='';$('tb').innerHTML='';$('st').textContent='';
+    $('last').textContent=`Último IPC publicado: ${lab(LASTPUB)} (índice ${nf(D[LASTPUB].i,2)}).`;
+    renderCobros(null);last={};return;
+  }
+  let pc;
+  if(cur){const pd=(cur.cobros||[]).reduce((s,c)=>s+num(c.monto)*D[f].i/D[clampK(kOf(c.fecha.slice(0,7)))].i,0);pc=Math.min(100,pd/tot*100)}
+  else{pc=parseFloat($('paid').value.replace(',','.'));pc=isFinite(pc)?Math.min(100,Math.max(0,pc)):0}
   const a=tot*(1-pc/100);
   const r=D[t].i/D[f].i,res=a*r,lo=Math.min(f,t),hi=Math.max(f,t);
   const est=[];for(let k=lo+1;k<=hi;k++)if(D[k].e)est.push(k);
   if(D[f].e)est.unshift(f);
   const n=hi-lo,pct=(r-1)*100,mean=n?((D[hi].i/D[lo].i)**(1/n)-1)*100:0;
   $('out').innerHTML=`$ ${nf(res,2)}`;
-  $('line').textContent=`Presupuesto de $ ${nf(tot,2)} (${lab(f)}), cobrado ${nf(pc,1)} %: el saldo de $ ${nf(a,2)} ajustado a ${lab(t)} es $ ${nf(res,2)}.`;
+  $('line').textContent=`${cur?cur.nombre+(cur.proyecto?' - '+cur.proyecto:'')+'. ':''}Presupuesto de $ ${nf(tot,2)} (${lab(f)}), cobrado ${nf(pc,1)} %${cur?' según cobranzas':''}: el saldo de $ ${nf(a,2)} ajustado a ${lab(t)} es $ ${nf(res,2)}.`;
+  renderCobros(f);
   let acc=0;const cr=CUO.map(([n,s])=>{const pend=Math.max(0,Math.min(s,acc+s-pc));acc+=s;const pa=s-pend;
     const est=pend===0?'Cobrada':pa>0?`Cobrado ${nf(pa,1)} %`:'Pendiente';
     return `<tr><td>${n} (${s} %)</td><td class="${pend===0?'pg':''}">${est}</td><td>$ ${nf(tot*s/100,0)}</td><td>${pend?'$ '+nf(tot*pend/100*r,0):'—'}</td></tr>`});
@@ -210,15 +264,96 @@ function calc(){
   const rows=[];for(let k=lo;k<=hi;k++)rows.push(k);
   $('tb').innerHTML=rows.map(k=>`<tr class="${D[k].e?'e':''}"><td>${lab(k)}</td><td>${k===lo?'—':nf(D[k].v,2)+' %'}</td><td>${nf(D[k].i,2)}</td><td>$ ${nf(a*D[k].i/D[f].i,0)}</td></tr>`).join('');
   last={a,f,t,res,pct,est,tot,pc};
-  store.set('ipc.form2',JSON.stringify({a:$('amt').value,p:$('paid').value,f}));
 }
 function proj(){
   const ks=[];for(let k=LASTPUB+1;k<=END&&ks.length<8;k++)ks.push(k);
   $('pj').innerHTML=ks.map(k=>`<tr class="e"><td>${lab(k)}</td><td>${nf(D[k].v,2)} %</td><td style="color:var(--mut)">${D[k].src}</td></tr>`).join('');
 }
-['amt','paid','fm','fy','tm','ty'].forEach(id=>$(id).addEventListener('input',calc));
+['amt','paid','fm','fy','tm','ty'].forEach(id=>$(id).addEventListener('input',()=>{if(['amt','fm','fy'].includes(id))markDirty();calc()}));
+// ---------- Clientes y cobranzas (solo el dueño; datos privados) ----------
+let db=null,CL=[],busy=false;
+const cliS=$('cli');
+function markDirty(){if(!cur)return;const f=getK('f');$('svW').hidden=(num($('amt').value)===num(cur.monto)&&f!=null&&key(f)===cur.mes)}
+function renderCli(){const v=cur?.id||'';cliS.innerHTML='<option value="">Cálculo libre (sin guardar)</option>'+CL.map(c=>`<option value="${esc(c.id)}">${esc(c.nombre)}${c.proyecto?' - '+esc(c.proyecto):''}</option>`).join('');cliS.value=CL.some(c=>c.id===v)?v:''}
+function pick(id){
+  cur=CL.find(c=>c.id===id)||null;
+  $('paidW').hidden=!!cur;$('delW').hidden=!cur;$('svW').hidden=true;$('cbf').hidden=true;$('cbmsg').textContent='';resetDel();
+  if(cur){$('amt').value=nf(num(cur.monto),0);if(cur.mes)setK('f',kOf(cur.mes))}
+  calc();
+}
+function renderCobros(f){
+  const cs=cur?[...(cur.cobros||[])].sort((a,b)=>a.fecha<b.fecha?-1:1):[];
+  $('cbtW').hidden=$('cbexp').hidden=!cs.length;
+  if(cur&&!cs.length)$('cbmsg').textContent||($('cbmsg').textContent='Todavía no hay cobranzas cargadas para este cliente.');
+  $('cbt').tBodies[0].innerHTML=cs.map(c=>{const k=clampK(kOf(c.fecha.slice(0,7)));const eq=f==null?null:num(c.monto)*D[f].i/D[k].i;
+    return `<tr><td>${esc(c.fecha.split('-').reverse().join('/'))}</td><td>$ ${nf(num(c.monto),0)}</td><td>${eq==null?'—':'$ '+nf(eq,0)}</td><td>${esc(c.nota||'')}</td><td><button type="button" class="x" data-id="${esc(c.id)}" aria-label="Borrar cobranza">×</button></td></tr>`}).join('');
+}
+async function save(ref,data,msgEl,ok){
+  if(busy)return false;busy=true;
+  try{await ref(data);if(ok)msgEl.textContent=ok;return true}
+  catch(e){msgEl.textContent=e?.code==='quota_exceeded'?'No hay más espacio para guardar.':'No se pudo guardar. Probá de nuevo.';return false}
+  finally{busy=false}
+}
+cliS.addEventListener('change',()=>pick(cliS.value));
+$('nc').addEventListener('click',()=>{$('ncf').hidden=false;$('ncm').textContent='';$('ncn').focus()});
+$('ncx').addEventListener('click',()=>{$('ncf').hidden=true});
+$('ncs').addEventListener('click',async()=>{
+  const nombre=$('ncn').value.trim(),proyecto=$('ncp').value.trim(),monto=amt(),f=getK('f');
+  if(!nombre){$('ncm').textContent='Poné el nombre del cliente.';return}
+  if(!(monto>0)||f==null){$('ncm').textContent='Cargá abajo el presupuesto y el mes del presupuesto.';return}
+  const ref=db.collection('clientes').doc();
+  const ok=await save(d=>ref.set(d),{nombre,proyecto,monto,mes:key(f),creado:new Date().toISOString(),cobros:[]},$('ncm'));
+  if(ok){$('ncf').hidden=true;$('ncn').value=$('ncp').value='';cur={id:ref.id,nombre,proyecto,monto,mes:key(f),cobros:[]};if(!CL.some(c=>c.id===ref.id))CL.push(cur);renderCli();pick(ref.id)}
+});
+$('sv').addEventListener('click',async()=>{
+  const f=getK('f'),monto=amt();if(!cur||f==null||!(monto>0))return;
+  const ok=await save(d=>db.doc('clientes/'+cur.id).update(d),{monto,mes:key(f)},$('dbm'),'Cambios guardados.');
+  if(ok){cur={...cur,monto,mes:key(f)};$('svW').hidden=true}
+});
+const pad=n=>String(n).padStart(2,'0');
+$('cb').addEventListener('click',()=>{
+  if(!cur){$('cbmsg').textContent=db?'Primero elegí o creá un cliente arriba.':'Las cobranzas se guardan solo cuando abrís la página en claude.ai con tu cuenta.';return}
+  const d=new Date();$('cbd').value=`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;$('cbm').value='';$('cbn').value='';$('cbf').hidden=false;$('cbmsg').textContent='';$('cbm').focus();
+});
+$('cbx').addEventListener('click',()=>{$('cbf').hidden=true});
+$('cbs').addEventListener('click',async()=>{
+  const fecha=$('cbd').value,monto=num($('cbm').value),nota=$('cbn').value.trim();
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(fecha)||!(monto>0)){$('cbmsg').textContent='Completá la fecha y el monto.';return}
+  const cobros=[...(cur.cobros||[]),{id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),fecha,monto,nota}];
+  const ok=await save(d=>db.doc('clientes/'+cur.id).update(d),{cobros},$('cbmsg'),`Cobranza de $ ${nf(monto,0)} guardada.`);
+  if(ok){cur={...cur,cobros};$('cbf').hidden=true;calc()}
+});
+$('cbt').addEventListener('click',async e=>{
+  const b=e.target.closest('button.x');if(!b||!cur)return;
+  const cobros=(cur.cobros||[]).filter(c=>c.id!==b.dataset.id);
+  const ok=await save(d=>db.doc('clientes/'+cur.id).update(d),{cobros},$('cbmsg'),'Cobranza borrada.');
+  if(ok){cur={...cur,cobros};calc()}
+});
+let delT=null;function resetDel(){clearTimeout(delT);$('del').textContent='Eliminar cliente';$('del').classList.remove('warn')}
+$('del').addEventListener('click',async()=>{
+  if(!cur)return;
+  if(!$('del').classList.contains('warn')){$('del').textContent=`Confirmar: eliminar ${cur.nombre} y sus cobranzas`;$('del').classList.add('warn');delT=setTimeout(resetDel,6000);return}
+  const id=cur.id;const ok=await save(()=>db.doc('clientes/'+id).delete(),null,$('dbm'),'Cliente eliminado.');
+  if(ok){CL=CL.filter(c=>c.id!==id);cur=null;renderCli();$('amt').value='';$('fm').value='';$('fy').value='';pick('')}
+});
+(async()=>{
+  try{
+    if(!window.claude?.use)return;
+    const u=await window.claude.use('user');const own=u?await u.isOwner():null;
+    if(own===false)return; // visitantes: solo calculadora
+    db=await window.claude.use('db');if(!db)return;
+    $('cliW').hidden=false;$('dbm').textContent='Cargando clientes…';
+    const tm=setTimeout(()=>{$('dbm').textContent='No se pudieron cargar los clientes todavía.'},10000);
+    db.collection('clientes').onSnapshot(snap=>{
+      if(!snap.metadata.fromCache){clearTimeout(tm);$('dbm').textContent=snap.empty?'Todavía no hay clientes guardados.':''}
+      CL=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>String(a.nombre).localeCompare(String(b.nombre),'es'));
+      renderCli();
+      if(cur){const n=CL.find(c=>c.id===cur.id);if(n&&!busy){cur=n;calc()}}
+    },e=>{clearTimeout(tm);$('dbm').textContent='No se pudieron cargar los clientes.'});
+  }catch(e){}
+})();
 $('f').addEventListener('submit',e=>e.preventDefault());
-$('cp').addEventListener('click',async()=>{const {a,f,t,res,pct,est,tot,pc}=last;const txt=`Presupuesto $ ${nf(tot,2)} (${lab(f)}), cobrado ${nf(pc,1)} %. Saldo $ ${nf(a,2)} actualizado a ${lab(t)}: $ ${nf(res,2)} (+${nf(pct,2)} % IPC INDEC${est.length?`; ${est.map(lab).join(', ')} estimado con REM BCRA`:''})`;try{await navigator.clipboard.writeText(txt);$('cp').textContent='Copiado'}catch(e){$('cp').textContent='No se pudo copiar'}setTimeout(()=>$('cp').textContent='Copiar resultado',1800)});
+$('cp').addEventListener('click',async()=>{if(last.f==null)return;const {a,f,t,res,pct,est,tot,pc}=last;const txt=`${cur?cur.nombre+(cur.proyecto?' - '+cur.proyecto:'')+'. ':''}Presupuesto $ ${nf(tot,2)} (${lab(f)}), cobrado ${nf(pc,1)} %. Saldo $ ${nf(a,2)} actualizado a ${lab(t)}: $ ${nf(res,2)} (+${nf(pct,2)} % IPC INDEC${est.length?`; ${est.map(lab).join(', ')} estimado con REM BCRA`:''})`;try{await navigator.clipboard.writeText(txt);$('cp').textContent='Copiado'}catch(e){$('cp').textContent='No se pudo copiar'}setTimeout(()=>$('cp').textContent='Copiar resultado',1800)});
 $('ap').addEventListener('click',()=>{store.set('ipc.pub',ta1.value);store.set('ipc.rem',ta2.value);store.set('ipc.flat',flatI.value);load();proj();calc();$('msg').textContent=`Aplicado. Último publicado: ${lab(LASTPUB)}.`});
 $('rs').addEventListener('click',()=>{['ipc.pub','ipc.rem','ipc.flat'].forEach(k=>{try{localStorage.removeItem(k)}catch(e){}});load();proj();calc();$('msg').textContent='Datos originales restaurados.'});
 proj();calc();
@@ -235,7 +370,7 @@ function makePdf(){
   try{doc.addImage(document.querySelector('.head img').src,'PNG',PW-M-22,12,22,22)}catch(e){}
   txt('Actualización de presupuesto de proyecto',M,y,{s:18,b:1});y+=7;
   txt(`Emitido el ${new Date().toLocaleDateString('es-AR')} - IPC nacional INDEC (base dic-2016=100)`,M,y,{c:mut});y+=10;
-  const kv=[['Presupuesto original',$$(tot)],['Mes del presupuesto',lab(f)],['Ajustado hasta',lab(t)],['Cobrado',nf(pc,1)+' % ('+$$(tot*pc/100)+')'],['Saldo original',$$(a)]];
+  const kv=[...(cur?[['Cliente',cur.nombre+(cur.proyecto?' - '+cur.proyecto:'')]]:[]),['Presupuesto original',$$(tot)],['Mes del presupuesto',lab(f)],['Ajustado hasta',lab(t)],['Cobrado',nf(pc,1)+' % ('+$$(tot*pc/100)+(cur?' en valores del presupuesto':'')+')'],['Saldo original',$$(a)]];
   kv.forEach(([k,v])=>{txt(k,M,y,{c:mut});txt(v,M+60,y,{b:1});y+=6});y+=4;
   doc.setFillColor(232,235,228);doc.rect(M,y,PW-2*M,24,'F');
   txt('Saldo a cobrar actualizado',M+5,y+8,{c:mut});txt($$(res),M+5,y+19,{s:22,b:1});
@@ -248,6 +383,9 @@ function makePdf(){
     return {cells:[`${n} (${sh} %)`,pend===0?'Cobrada':pa>0?`Cobrado ${nf(pa,1)} %`:'Pendiente',$$(tot*sh/100),pend?$$(tot*pend/100*r):'-']}});
   cr.push({b:1,cells:['Saldo a cobrar','',$$(a),$$(res)]});
   table(['Cuota','Estado','Original','Actualizado'],cr,[M,120,155,PW-M]);y+=4;
+  const cs=cur?[...(cur.cobros||[])].sort((p,q)=>p.fecha<q.fecha?-1:1):[];
+  if(cs.length){txt('Cobranzas',M,y,{s:13,b:1});y+=7;
+    table(['Fecha','Monto','En $ del presupuesto','Nota'],cs.map(c=>({cells:[c.fecha.split('-').reverse().join('/'),$$(num(c.monto)),$$(num(c.monto)*D[f].i/D[clampK(kOf(c.fecha.slice(0,7)))].i),String(c.nota||'').slice(0,28)]})),[M,85,135,PW-M]);y+=4}
   txt('Mes a mes',M,y,{s:13,b:1});y+=7;
   const rows=[];for(let k=lo;k<=hi;k++)rows.push({est:D[k].e,cells:[lab(k)+(D[k].e?' (est.)':''),k===lo?'-':nf(D[k].v,2)+' %',nf(D[k].i,2),$$(a*D[k].i/D[f].i)]});
   table(['Mes','Var. mensual','Índice','Saldo'],rows,[M,110,145,PW-M]);
@@ -256,10 +394,11 @@ function makePdf(){
   return doc.output('arraybuffer');
 }
 pdfB.addEventListener('click',async()=>{
+  if(last.f==null)return;
   if(!dl){pdfM.textContent='Preparando la descarga…';dl=await Promise.race([dlP,new Promise(r=>setTimeout(()=>r(null),4000))]);if(!dl){pdfM.textContent=NODL;return}}
   if(!window.jspdf){pdfM.textContent='Cargando el generador de PDF, probá de nuevo en un segundo.';return}
   const {f,t}=last;
-  try{const r=await dl.save({filename:`saldo-ipc-${key(f)}-a-${key(t)}.pdf`,data:makePdf()});pdfM.textContent=r.status==='saved'?'PDF descargado.':''}
+  try{const r=await dl.save({filename:`saldo-${cur?cur.nombre.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')+'-':''}${key(f)}-a-${key(t)}.pdf`,data:makePdf()});pdfM.textContent=r.status==='saved'?'PDF descargado.':''}
   catch(e){pdfM.textContent=e?.code==='declined'?'Descarga cancelada.':e?.code==='rate_limited'?'Esperá un momento y probá de nuevo.':e?.code==='host_unavailable'?'Esta app no puede guardar archivos: abrí la calculadora en un navegador.':'No se pudo generar el PDF.';if(['unavailable','not_granted','capability_disabled','capability_removed'].includes(e?.code))pdfM.textContent=NODL}
 });
 }
