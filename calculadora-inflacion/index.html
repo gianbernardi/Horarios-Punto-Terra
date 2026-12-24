@@ -86,7 +86,7 @@ footer.band{padding-top:0}
       <div id="line" class="sub" style="margin:0"></div>
       <div class="facts" id="facts"></div>
       <div class="scroll" style="max-height:none"><table id="cuo"><thead><tr><th>Cuota</th><th>Estado</th><th>Original</th><th>Actualizado</th></tr></thead><tbody></tbody></table></div>
-      <div class="pre"><button id="cp" type="button">Copiar resultado</button><button class="pri" id="pdf" type="button" hidden>Descargar PDF</button></div>
+      <div class="pre"><button id="cp" type="button">Copiar resultado</button><button class="pri" id="pdf" type="button">Descargar PDF</button></div>
       <p class="note" id="pdfm" style="margin:0"></p>
     </div>
   </div>
@@ -224,7 +224,8 @@ $('rs').addEventListener('click',()=>{['ipc.pub','ipc.rem','ipc.flat'].forEach(k
 proj();calc();
 // PDF
 const pdfB=$('pdf'),pdfM=$('pdfm');let dl=null;
-window.claude?.use?.('downloads').then(d=>{dl=d;if(d)pdfB.hidden=false}).catch(()=>{});
+const dlP=(window.claude?.use?Promise.resolve(window.claude.use('downloads')):Promise.resolve(null)).catch(()=>null);dlP.then(d=>{dl=d});
+const NODL='Desde esta vista no se puede descargar. Abrí la página en claude.ai con tu cuenta (navegador o app de Claude). Mientras tanto podés usar Copiar resultado.';
 function makePdf(){
   const {jsPDF}=window.jspdf;const doc=new jsPDF({unit:'mm',format:'a4'});
   const {a,f,t,res,pct,est,tot,pc}=last;const lo=Math.min(f,t),hi=Math.max(f,t),r=D[t].i/D[f].i;
@@ -255,10 +256,11 @@ function makePdf(){
   return doc.output('arraybuffer');
 }
 pdfB.addEventListener('click',async()=>{
-  if(!dl)return;if(!window.jspdf){pdfM.textContent='Cargando el generador de PDF, probá de nuevo en un segundo.';return}
+  if(!dl){pdfM.textContent='Preparando la descarga…';dl=await Promise.race([dlP,new Promise(r=>setTimeout(()=>r(null),4000))]);if(!dl){pdfM.textContent=NODL;return}}
+  if(!window.jspdf){pdfM.textContent='Cargando el generador de PDF, probá de nuevo en un segundo.';return}
   const {f,t}=last;
   try{const r=await dl.save({filename:`saldo-ipc-${key(f)}-a-${key(t)}.pdf`,data:makePdf()});pdfM.textContent=r.status==='saved'?'PDF descargado.':''}
-  catch(e){pdfM.textContent=e?.code==='declined'?'Descarga cancelada.':e?.code==='rate_limited'?'Esperá un momento y probá de nuevo.':e?.code==='host_unavailable'?'Esta app no puede guardar archivos: abrí la calculadora en un navegador.':'No se pudo generar el PDF.';if(e?.code==='unavailable')pdfB.hidden=true}
+  catch(e){pdfM.textContent=e?.code==='declined'?'Descarga cancelada.':e?.code==='rate_limited'?'Esperá un momento y probá de nuevo.':e?.code==='host_unavailable'?'Esta app no puede guardar archivos: abrí la calculadora en un navegador.':'No se pudo generar el PDF.';if(['unavailable','not_granted','capability_disabled','capability_removed'].includes(e?.code))pdfM.textContent=NODL}
 });
 }
 </script>
