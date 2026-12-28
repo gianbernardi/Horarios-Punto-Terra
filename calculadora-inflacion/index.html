@@ -276,7 +276,7 @@ function proj(){
 }
 ['amt','paid','fm','fy','tm','ty'].forEach(id=>$(id).addEventListener('input',()=>{if(['amt','fm','fy'].includes(id))markDirty();calc()}));
 // ---------- Clientes y cobranzas (solo el dueño; datos privados) ----------
-let db=null,CL=[],busy=false,mode=null,COL='clientes'; // mode: 'db' (en la nube: dueño en clientes/, editores invitados en su carpeta privada) o 'local' (este navegador)
+let db=null,CL=[],busy=false,mode=null,COL='clientes'; // mode: 'db' (en la nube: base compartida clientes/ para dueño y editores) o 'local' (este navegador)
 const LSK='etc.clientes';
 const sortCL=()=>CL.sort((a,b)=>String(a.nombre).localeCompare(String(b.nombre),'es'));
 const lsSave=()=>{localStorage.setItem(LSK,JSON.stringify(CL))};
@@ -377,9 +377,9 @@ $('del').addEventListener('click',async()=>{
     if(window.claude?.use){
       let u=null;try{u=await window.claude.use('user');own=u?await u.isOwner():null}catch(e){}
       if(own!==false)db=await window.claude.use('db');
-      else{ // otro usuario: si fue invitado como Editor, guarda en su carpeta privada de la nube
-        try{const uid=await u?.id?.(),ed=await u?.canEdit?.();
-        if(uid&&ed){db=await window.claude.use('db');if(db){COL='data/users/'+uid;cloudMsg='Tus clientes se guardan en tu cuenta, en la nube. Son privados: nadie más los ve.'}}}catch(e){db=null}
+      else{ // otro usuario: si fue invitado como Editor, usa la misma base compartida
+        try{const ed=await u?.canEdit?.();
+        if(ed){db=await window.claude.use('db');if(db)cloudMsg='Base compartida en la nube: todos los editores ven y editan estos clientes.'}}catch(e){db=null}
       }
     }
     if(!db){ // otros usuarios (o sin acceso a la nube): se guarda en este navegador
