@@ -84,7 +84,11 @@ button:disabled{opacity:.5;cursor:default}
     <form class="panel inputs" id="f">
       <div id="cliW" hidden><label for="cli">Cliente</label>
         <div class="cl"><select id="cli"><option value="">Cálculo libre (sin guardar)</option></select><button type="button" id="nc">Nuevo cliente</button></div>
-        <p class="note" id="dbm"></p></div>
+        <p class="note" id="dbm"></p>
+        <details id="bkW" hidden><summary>Respaldo de clientes</summary>
+          <div class="pre"><button type="button" id="bkc">Copiar respaldo</button><button type="button" id="bkr">Restaurar respaldo</button></div>
+          <label for="bkt" style="margin-top:10px">Pegá acá un respaldo para restaurarlo</label><textarea id="bkt" style="min-height:90px"></textarea>
+          <p class="note" id="bkm"></p></details></div>
       <div id="ncf" class="sheet" hidden>
         <div><label for="ncn">Nombre del cliente</label><input id="ncn" autocomplete="off"></div>
         <div><label for="ncp">Proyecto (opcional)</label><input id="ncp" autocomplete="off"></div>
@@ -271,7 +275,18 @@ function proj(){
 }
 ['amt','paid','fm','fy','tm','ty'].forEach(id=>$(id).addEventListener('input',()=>{if(['amt','fm','fy'].includes(id))markDirty();calc()}));
 // ---------- Clientes y cobranzas (solo el dueño; datos privados) ----------
-let db=null,CL=[],busy=false;
+let db=null,CL=[],busy=false,mode=null; // mode: 'db' (dueño, en la nube) o 'local' (este navegador)
+const LSK='etc.clientes';
+const sortCL=()=>CL.sort((a,b)=>String(a.nombre).localeCompare(String(b.nombre),'es'));
+const lsSave=()=>{localStorage.setItem(LSK,JSON.stringify(CL))};
+const S={
+  async create(d){if(mode==='db'){const ref=db.collection('clientes').doc();await ref.set(d);return ref.id}
+    const id='l'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);CL.push({id,...d});sortCL();lsSave();return id},
+  async update(id,d){if(mode==='db')return db.doc('clientes/'+id).update(d);
+    CL=CL.map(c=>c.id===id?{...c,...d}:c);lsSave()},
+  async del(id){if(mode==='db')return db.doc('clientes/'+id).delete();
+    CL=CL.filter(c=>c.id!==id);lsSave()}
+};
 const cliS=$('cli');
 function markDirty(){if(!cur)return;const f=getK('f');$('svW').hidden=(num($('amt').value)===num(cur.monto)&&f!=null&&key(f)===cur.mes)}
 function renderCli(){const v=cur?.id||'';cliS.innerHTML='<option value="">Cálculo libre (sin guardar)</option>'+CL.map(c=>`<option value="${esc(c.id)}">${esc(c.nombre)}${c.proyecto?' - '+esc(c.proyecto):''}</option>`).join('');cliS.value=CL.some(c=>c.id===v)?v:''}
@@ -301,18 +316,18 @@ $('ncs').addEventListener('click',async()=>{
   const nombre=$('ncn').value.trim(),proyecto=$('ncp').value.trim(),monto=amt(),f=getK('f');
   if(!nombre){$('ncm').textContent='Poné el nombre del cliente.';return}
   if(!(monto>0)||f==null){$('ncm').textContent='Cargá abajo el presupuesto y el mes del presupuesto.';return}
-  const ref=db.collection('clientes').doc();
-  const ok=await save(d=>ref.set(d),{nombre,proyecto,monto,mes:key(f),creado:new Date().toISOString(),cobros:[]},$('ncm'));
-  if(ok){$('ncf').hidden=true;$('ncn').value=$('ncp').value='';cur={id:ref.id,nombre,proyecto,monto,mes:key(f),cobros:[]};if(!CL.some(c=>c.id===ref.id))CL.push(cur);renderCli();pick(ref.id)}
+  let nid=null;
+  const ok=await save(async d=>{nid=await S.create(d)},{nombre,proyecto,monto,mes:key(f),creado:new Date().toISOString(),cobros:[]},$('ncm'));
+  if(ok){$('ncf').hidden=true;$('ncn').value=$('ncp').value='';if(!CL.some(c=>c.id===nid)){CL.push({id:nid,nombre,proyecto,monto,mes:key(f),cobros:[]});sortCL()}cur=CL.find(c=>c.id===nid);renderCli();pick(nid);$('dbm').textContent=mode==='local'?LOCALMSG:''}
 });
 $('sv').addEventListener('click',async()=>{
   const f=getK('f'),monto=amt();if(!cur||f==null||!(monto>0))return;
-  const ok=await save(d=>db.doc('clientes/'+cur.id).update(d),{monto,mes:key(f)},$('dbm'),'Cambios guardados.');
+  const ok=await save(d=>S.update(cur.id,d),{monto,mes:key(f)},$('dbm'),'Cambios guardados.');
   if(ok){cur={...cur,monto,mes:key(f)};$('svW').hidden=true}
 });
 const pad=n=>String(n).padStart(2,'0');
 $('cb').addEventListener('click',()=>{
-  if(!cur){$('cbmsg').textContent=db?'Primero elegí o creá un cliente arriba.':'Las cobranzas se guardan solo cuando abrís la página en claude.ai con tu cuenta.';return}
+  if(!cur){$('cbmsg').textContent=mode?'Primero elegí o creá un cliente arriba.':'Para guardar cobranzas hace falta un navegador que permita guardar datos.';return}
   const d=new Date();$('cbd').value=`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;$('cbm').value='';$('cbn').value='';$('cbf').hidden=false;$('cbmsg').textContent='';$('cbm').focus();
 });
 $('cbx').addEventListener('click',()=>{$('cbf').hidden=true});
@@ -320,29 +335,41 @@ $('cbs').addEventListener('click',async()=>{
   const fecha=$('cbd').value,monto=num($('cbm').value),nota=$('cbn').value.trim();
   if(!/^\d{4}-\d{2}-\d{2}$/.test(fecha)||!(monto>0)){$('cbmsg').textContent='Completá la fecha y el monto.';return}
   const cobros=[...(cur.cobros||[]),{id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),fecha,monto,nota}];
-  const ok=await save(d=>db.doc('clientes/'+cur.id).update(d),{cobros},$('cbmsg'),`Cobranza de $ ${nf(monto,0)} guardada.`);
+  const ok=await save(d=>S.update(cur.id,d),{cobros},$('cbmsg'),`Cobranza de $ ${nf(monto,0)} guardada.`);
   if(ok){cur={...cur,cobros};$('cbf').hidden=true;calc()}
 });
 $('cbt').addEventListener('click',async e=>{
   const b=e.target.closest('button.x');if(!b||!cur)return;
   const cobros=(cur.cobros||[]).filter(c=>c.id!==b.dataset.id);
-  const ok=await save(d=>db.doc('clientes/'+cur.id).update(d),{cobros},$('cbmsg'),'Cobranza borrada.');
+  const ok=await save(d=>S.update(cur.id,d),{cobros},$('cbmsg'),'Cobranza borrada.');
   if(ok){cur={...cur,cobros};calc()}
+});
+const LOCALMSG='Tus clientes se guardan solo en este navegador y dispositivo. Para no perderlos, guardá un respaldo.';
+$('bkc').addEventListener('click',async()=>{try{await navigator.clipboard.writeText(JSON.stringify(CL));$('bkm').textContent=`Respaldo de ${CL.length} cliente(s) copiado. Pegalo en un mail o nota para guardarlo.`}catch(e){$('bkt').value=JSON.stringify(CL);$('bkm').textContent='No se pudo copiar: el respaldo quedó en el cuadro de abajo, copialo a mano.'}});
+$('bkr').addEventListener('click',()=>{
+  let a;try{a=JSON.parse($('bkt').value)}catch(e){$('bkm').textContent='El texto pegado no es un respaldo válido.';return}
+  if(!Array.isArray(a)||a.some(c=>!c||typeof c.nombre!=='string'||!(num(c.monto)>0)||!/^\d{4}-\d{2}$/.test(String(c.mes)))){$('bkm').textContent='El texto pegado no es un respaldo válido.';return}
+  const ids=new Set(CL.map(c=>c.id));let n=0;
+  a.forEach(c=>{const x={id:String(c.id||('l'+Math.random().toString(36).slice(2))),nombre:c.nombre,proyecto:String(c.proyecto||''),monto:num(c.monto),mes:String(c.mes),creado:String(c.creado||''),cobros:(Array.isArray(c.cobros)?c.cobros:[]).filter(k=>k&&/^\d{4}-\d{2}-\d{2}$/.test(String(k.fecha))&&num(k.monto)>0).map(k=>({id:String(k.id||Math.random().toString(36).slice(2)),fecha:String(k.fecha),monto:num(k.monto),nota:String(k.nota||'')}))};
+    if(ids.has(x.id))CL=CL.map(c=>c.id===x.id?x:c);else CL.push(x);n++});
+  sortCL();try{lsSave()}catch(e){}renderCli();$('bkt').value='';$('bkm').textContent=`Se restauraron ${n} cliente(s).`;
 });
 let delT=null;function resetDel(){clearTimeout(delT);$('del').textContent='Eliminar cliente';$('del').classList.remove('warn')}
 $('del').addEventListener('click',async()=>{
   if(!cur)return;
   if(!$('del').classList.contains('warn')){$('del').textContent=`Confirmar: eliminar ${cur.nombre} y sus cobranzas`;$('del').classList.add('warn');delT=setTimeout(resetDel,6000);return}
-  const id=cur.id;const ok=await save(()=>db.doc('clientes/'+id).delete(),null,$('dbm'),'Cliente eliminado.');
+  const id=cur.id;const ok=await save(()=>S.del(id),null,$('dbm'),'Cliente eliminado.');
   if(ok){CL=CL.filter(c=>c.id!==id);cur=null;renderCli();$('amt').value='';$('fm').value='';$('fy').value='';pick('')}
 });
 (async()=>{
   try{
-    if(!window.claude?.use)return;
-    const u=await window.claude.use('user');const own=u?await u.isOwner():null;
-    if(own===false)return; // visitantes: solo calculadora
-    db=await window.claude.use('db');if(!db)return;
-    $('cliW').hidden=false;$('dbm').textContent='Cargando clientes…';
+    let own=null;
+    if(window.claude?.use){const u=await window.claude.use('user');own=u?await u.isOwner():null;if(own!==false)db=await window.claude.use('db')}
+    if(!db){ // otros usuarios (o sin acceso a la nube): se guarda en este navegador
+      try{CL=JSON.parse(localStorage.getItem(LSK)||'[]');if(!Array.isArray(CL))CL=[];localStorage.setItem(LSK+'.t','1')}catch(e){return}
+      mode='local';sortCL();renderCli();$('cliW').hidden=false;$('bkW').hidden=false;$('dbm').textContent=LOCALMSG;return;
+    }
+    mode='db';$('cliW').hidden=false;$('dbm').textContent='Cargando clientes…';
     const tm=setTimeout(()=>{$('dbm').textContent='No se pudieron cargar los clientes todavía.'},10000);
     db.collection('clientes').onSnapshot(snap=>{
       if(!snap.metadata.fromCache){clearTimeout(tm);$('dbm').textContent=snap.empty?'Todavía no hay clientes guardados.':''}
