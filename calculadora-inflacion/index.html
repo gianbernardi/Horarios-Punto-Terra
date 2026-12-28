@@ -85,6 +85,7 @@ button:disabled{opacity:.5;cursor:default}
       <div id="cliW" hidden><label for="cli">Cliente</label>
         <div class="cl"><select id="cli"><option value="">Cálculo libre (sin guardar)</option></select><button type="button" id="nc">Nuevo cliente</button></div>
         <p class="note" id="dbm"></p>
+        <div id="uplW" hidden><button type="button" id="upl">Pasar clientes a la nube</button></div>
         <details id="bkW" hidden><summary>Respaldo de clientes</summary>
           <div class="pre"><button type="button" id="bkc">Copiar respaldo</button><button type="button" id="bkr">Restaurar respaldo</button></div>
           <label for="bkt" style="margin-top:10px">Pegá acá un respaldo para restaurarlo</label><textarea id="bkt" style="min-height:90px"></textarea>
@@ -275,16 +276,16 @@ function proj(){
 }
 ['amt','paid','fm','fy','tm','ty'].forEach(id=>$(id).addEventListener('input',()=>{if(['amt','fm','fy'].includes(id))markDirty();calc()}));
 // ---------- Clientes y cobranzas (solo el dueño; datos privados) ----------
-let db=null,CL=[],busy=false,mode=null; // mode: 'db' (dueño, en la nube) o 'local' (este navegador)
+let db=null,CL=[],busy=false,mode=null,COL='clientes'; // mode: 'db' (en la nube: dueño en clientes/, editores invitados en su carpeta privada) o 'local' (este navegador)
 const LSK='etc.clientes';
 const sortCL=()=>CL.sort((a,b)=>String(a.nombre).localeCompare(String(b.nombre),'es'));
 const lsSave=()=>{localStorage.setItem(LSK,JSON.stringify(CL))};
 const S={
-  async create(d){if(mode==='db'){const ref=db.collection('clientes').doc();await ref.set(d);return ref.id}
+  async create(d){if(mode==='db'){const ref=db.collection(COL).doc();await ref.set(d);return ref.id}
     const id='l'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);CL.push({id,...d});sortCL();lsSave();return id},
-  async update(id,d){if(mode==='db')return db.doc('clientes/'+id).update(d);
+  async update(id,d){if(mode==='db')return db.doc(COL+'/'+id).update(d);
     CL=CL.map(c=>c.id===id?{...c,...d}:c);lsSave()},
-  async del(id){if(mode==='db')return db.doc('clientes/'+id).delete();
+  async del(id){if(mode==='db')return db.doc(COL+'/'+id).delete();
     CL=CL.filter(c=>c.id!==id);lsSave()}
 };
 const cliS=$('cli');
@@ -344,15 +345,24 @@ $('cbt').addEventListener('click',async e=>{
   const ok=await save(d=>S.update(cur.id,d),{cobros},$('cbmsg'),'Cobranza borrada.');
   if(ok){cur={...cur,cobros};calc()}
 });
-const LOCALMSG='Tus clientes se guardan solo en este navegador y dispositivo. Para no perderlos, guardá un respaldo.';
+const LOCALMSG='Tus clientes se guardan solo en este navegador y dispositivo. Para guardarlos en la nube, pedile al dueño de la página que te invite como Editor. Mientras tanto, guardá un respaldo.';
 $('bkc').addEventListener('click',async()=>{try{await navigator.clipboard.writeText(JSON.stringify(CL));$('bkm').textContent=`Respaldo de ${CL.length} cliente(s) copiado. Pegalo en un mail o nota para guardarlo.`}catch(e){$('bkt').value=JSON.stringify(CL);$('bkm').textContent='No se pudo copiar: el respaldo quedó en el cuadro de abajo, copialo a mano.'}});
-$('bkr').addEventListener('click',()=>{
+$('bkr').addEventListener('click',async()=>{
   let a;try{a=JSON.parse($('bkt').value)}catch(e){$('bkm').textContent='El texto pegado no es un respaldo válido.';return}
   if(!Array.isArray(a)||a.some(c=>!c||typeof c.nombre!=='string'||!(num(c.monto)>0)||!/^\d{4}-\d{2}$/.test(String(c.mes)))){$('bkm').textContent='El texto pegado no es un respaldo válido.';return}
+  const clean=c=>({id:String(c.id||('l'+Math.random().toString(36).slice(2))),nombre:c.nombre,proyecto:String(c.proyecto||''),monto:num(c.monto),mes:String(c.mes),creado:String(c.creado||''),cobros:(Array.isArray(c.cobros)?c.cobros:[]).filter(k=>k&&/^\d{4}-\d{2}-\d{2}$/.test(String(k.fecha))&&num(k.monto)>0).map(k=>({id:String(k.id||Math.random().toString(36).slice(2)),fecha:String(k.fecha),monto:num(k.monto),nota:String(k.nota||'')}))});
+  if(mode==='db'){const n=await upload(a.map(clean));$('bkt').value='';$('bkm').textContent=`Se restauraron ${n} de ${a.length} cliente(s) en tu cuenta.`;return}
   const ids=new Set(CL.map(c=>c.id));let n=0;
   a.forEach(c=>{const x={id:String(c.id||('l'+Math.random().toString(36).slice(2))),nombre:c.nombre,proyecto:String(c.proyecto||''),monto:num(c.monto),mes:String(c.mes),creado:String(c.creado||''),cobros:(Array.isArray(c.cobros)?c.cobros:[]).filter(k=>k&&/^\d{4}-\d{2}-\d{2}$/.test(String(k.fecha))&&num(k.monto)>0).map(k=>({id:String(k.id||Math.random().toString(36).slice(2)),fecha:String(k.fecha),monto:num(k.monto),nota:String(k.nota||'')}))};
     if(ids.has(x.id))CL=CL.map(c=>c.id===x.id?x:c);else CL.push(x);n++});
   sortCL();try{lsSave()}catch(e){}renderCli();$('bkt').value='';$('bkm').textContent=`Se restauraron ${n} cliente(s).`;
+});
+async function upload(list){let n=0;for(const c of list){const {id,...d}=c;try{await S.create(d);n++}catch(e){}}return n}
+$('upl').addEventListener('click',async()=>{
+  let a=[];try{a=JSON.parse(localStorage.getItem(LSK)||'[]')}catch(e){}
+  if(!Array.isArray(a)||!a.length)return;$('upl').disabled=true;
+  const n=await upload(a);if(n===a.length){try{localStorage.removeItem(LSK)}catch(e){}$('uplW').hidden=true}
+  $('dbm').textContent=`Se pasaron ${n} de ${a.length} cliente(s) a tu cuenta.`;$('upl').disabled=false;
 });
 let delT=null;function resetDel(){clearTimeout(delT);$('del').textContent='Eliminar cliente';$('del').classList.remove('warn')}
 $('del').addEventListener('click',async()=>{
@@ -363,16 +373,24 @@ $('del').addEventListener('click',async()=>{
 });
 (async()=>{
   try{
-    let own=null;
-    if(window.claude?.use){const u=await window.claude.use('user');own=u?await u.isOwner():null;if(own!==false)db=await window.claude.use('db')}
+    let own=null,cloudMsg='';
+    if(window.claude?.use){
+      let u=null;try{u=await window.claude.use('user');own=u?await u.isOwner():null}catch(e){}
+      if(own!==false)db=await window.claude.use('db');
+      else{ // otro usuario: si fue invitado como Editor, guarda en su carpeta privada de la nube
+        try{const uid=await u?.id?.(),ed=await u?.canEdit?.();
+        if(uid&&ed){db=await window.claude.use('db');if(db){COL='data/users/'+uid;cloudMsg='Tus clientes se guardan en tu cuenta, en la nube. Son privados: nadie más los ve.'}}}catch(e){db=null}
+      }
+    }
     if(!db){ // otros usuarios (o sin acceso a la nube): se guarda en este navegador
       try{CL=JSON.parse(localStorage.getItem(LSK)||'[]');if(!Array.isArray(CL))CL=[];localStorage.setItem(LSK+'.t','1')}catch(e){return}
       mode='local';sortCL();renderCli();$('cliW').hidden=false;$('bkW').hidden=false;$('dbm').textContent=LOCALMSG;return;
     }
-    mode='db';$('cliW').hidden=false;$('dbm').textContent='Cargando clientes…';
+    mode='db';$('cliW').hidden=false;$('bkW').hidden=false;$('dbm').textContent='Cargando clientes…';
+    try{const a=JSON.parse(localStorage.getItem(LSK)||'[]');if(Array.isArray(a)&&a.length){$('upl').textContent=`Pasar ${a.length} cliente(s) guardados en este navegador a la nube`;$('uplW').hidden=false}}catch(e){}
     const tm=setTimeout(()=>{$('dbm').textContent='No se pudieron cargar los clientes todavía.'},10000);
-    db.collection('clientes').onSnapshot(snap=>{
-      if(!snap.metadata.fromCache){clearTimeout(tm);$('dbm').textContent=snap.empty?'Todavía no hay clientes guardados.':''}
+    db.collection(COL).onSnapshot(snap=>{
+      if(!snap.metadata.fromCache){clearTimeout(tm);$('dbm').textContent=(snap.empty?'Todavía no hay clientes guardados. ':'')+cloudMsg}
       CL=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>String(a.nombre).localeCompare(String(b.nombre),'es'));
       renderCli();
       if(cur){const n=CL.find(c=>c.id===cur.id);if(n&&!busy){cur=n;calc()}}
